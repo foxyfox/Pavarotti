@@ -57,6 +57,10 @@ public actor AudioRecorder { // swiftlint:disable:this type_body_length
 
     private var stateTimer: Task<Void, Never>?
     private var routeChangeTask: Task<Void, Never>?
+    /// Pavarotti: the running reconnect of each track. A newer device change
+    /// replaces it; `stop()` cancels it before stopping the engines.
+    private var systemReconnectTask: Task<Void, Never>?
+    private var micReconnectTask: Task<Void, Never>?
     private var stateContinuations: [UUID: AsyncStream<CaptureState>.Continuation] = [:]
 
     /// Timeout for waiting on the mic engine's first buffer before
@@ -81,14 +85,14 @@ public actor AudioRecorder { // swiftlint:disable:this type_body_length
     /// HAL settle time on Apple Silicon after VPIO reclocks the output device.
     static let systemStartRetryDelay: Duration = .milliseconds(250)
 
-    /// Maximum number of retry attempts for system engine reconnect failures
-    /// during route changes. Same rationale as `systemStartMaxRetries`.
-    static let systemReconnectMaxRetries = 2
-
-    /// Delay between system engine reconnect retries. Slightly longer than
-    /// start retries because the reconnect path already includes its own
-    /// 200ms settle delay inside the engine, so this is additive back-off.
-    static let systemReconnectRetryDelay: Duration = .milliseconds(300)
+    /// Delays between attempts to bring a track back after a failed reconnect.
+    /// After the last one the recorder keeps trying at that pace until the
+    /// recording stops: a track that cannot come back right after a device
+    /// switch (the HAL is still rebuilding its graph) usually can a second later,
+    /// and giving up loses the rest of the meeting.
+    static let reconnectRetryDelays: [Duration] = [
+        .milliseconds(300), .milliseconds(600), .milliseconds(1200), .milliseconds(2500), .seconds(5)
+    ]
 
     // MARK: - Init
 
@@ -355,6 +359,7 @@ public actor AudioRecorder { // swiftlint:disable:this type_body_length
         routeChangeTask = nil
         stateTimer?.cancel()
         stateTimer = nil
+        await cancelReconnects()
 
         await systemEngine.stop()
         await micEngine.stop()
@@ -565,109 +570,80 @@ extension AudioRecorder {
         }
     }
 
-    /// Maximum number of retry attempts for mic engine reconnect failures
-    /// during input-device changes.
-    static let micReconnectMaxRetries = 2
-
-    /// Delay between mic engine reconnect retries.
-    static let micReconnectRetryDelay: Duration = .milliseconds(300)
-
     /// Handles a device-change event by reconnecting the affected engine.
     ///
-    /// On OUTPUT change: reconnect the system tap + aggregate device (file-preserving)
-    /// with retry on transient failures. The reconnect includes a settle delay
-    /// (inside the engine) to let the HAL stabilize.
-    /// On INPUT change: reconnect the mic engine so it picks up the new default
-    /// input device. AVAudioEngine does NOT automatically follow default-input
-    /// changes — it keeps using the device it was started with. Without an
-    /// explicit reconnect, switching to AirPods leaves the built-in mic active,
-    /// and removing the current device (AirPods out) loses audio entirely.
-    /// `isRecording` stays `true` throughout -- no audio loss.
+    /// On OUTPUT change: reconnect the system tap + aggregate device (file-preserving).
+    /// On INPUT change: reconnect the mic engine so it follows the chosen microphone.
+    /// Each reconnect runs in its own task, so a track that takes a while to come
+    /// back never holds up the other track's events. `isRecording` stays `true`
+    /// throughout.
     private func handleDeviceChange(_ event: DeviceChangeEvent) async {
         guard isRecording else { return }
 
         switch event {
         case .outputChanged:
             logger.info("Output device changed -- reconnecting system capture (file-preserving)")
-            await reconnectSystemEngineWithRetry()
+            systemReconnectTask?.cancel()
+            await systemReconnectTask?.value
+            systemReconnectTask = Task { [weak self] in
+                await self?.reconnectUntilBack(.system)
+            }
 
         case .inputChanged:
             logger.info("Input device changed -- reconnecting mic capture (file-preserving)")
-            await reconnectMicEngineWithRetry()
+            micReconnectTask?.cancel()
+            await micReconnectTask?.value
+            micReconnectTask = Task { [weak self] in
+                await self?.reconnectUntilBack(.mic)
+            }
         }
     }
 
-    /// Reconnects the system engine with retry on transient failures.
-    ///
-    /// The system engine's `reconnect()` includes its own settle delay to let
-    /// the HAL stabilize. On failure, retries up to `systemReconnectMaxRetries`
-    /// times with an additional delay between attempts. If all retries are
-    /// exhausted, the system track is lost but the mic track continues.
-    private func reconnectSystemEngineWithRetry() async {
-        var lastError: (any Error)?
-        for attempt in 0 ... Self.systemReconnectMaxRetries {
-            if attempt > 0 {
-                logger.info(
-                    "Retrying system engine reconnect (attempt \(attempt + 1, privacy: .public)/\(Self.systemReconnectMaxRetries + 1, privacy: .public))"
-                )
-                do {
-                    try await Task.sleep(for: Self.systemReconnectRetryDelay)
-                } catch {
-                    return // Task cancelled (recorder stopping)
-                }
-            }
-            do {
-                try await systemEngine.reconnect()
-                if attempt > 0 {
-                    logger.info("System engine reconnect succeeded on retry \(attempt, privacy: .public)")
-                }
-                return
-            } catch {
-                lastError = error
-                logger.warning(
-                    "System engine reconnect failed (attempt \(attempt + 1, privacy: .public)): \(error.localizedDescription, privacy: .public)"
-                )
-            }
-        }
-        logger.error(
-            "System engine reconnect failed after \(Self.systemReconnectMaxRetries + 1, privacy: .public) attempts — system track lost, mic continues: \(lastError?.localizedDescription ?? "unknown", privacy: .public)"
-        )
+    enum Track: String {
+        case system
+        case mic
     }
 
-    /// Reconnects the mic engine with retry on transient failures.
-    ///
-    /// The mic engine's `reconnect()` tears down the AVAudioEngine and rebuilds
-    /// it, which picks up the new default input device. If all retries are
-    /// exhausted, the mic track is lost but the system track continues.
-    private func reconnectMicEngineWithRetry() async {
-        var lastError: (any Error)?
-        for attempt in 0 ... Self.micReconnectMaxRetries {
-            if attempt > 0 {
-                logger.info(
-                    "Retrying mic engine reconnect (attempt \(attempt + 1, privacy: .public)/\(Self.micReconnectMaxRetries + 1, privacy: .public))"
-                )
-                do {
-                    try await Task.sleep(for: Self.micReconnectRetryDelay)
-                } catch {
-                    return // Task cancelled (recorder stopping)
-                }
-            }
+    /// Pavarotti: reconnects one track and, when that fails, keeps trying until it
+    /// works, the recording stops or a newer device change takes over. Upstream gave
+    /// up after three tries in under a second; on 2026-12-04 and 2026-12-08 putting
+    /// on AirPods mid-call failed the first try (`'!obj'`: the tap was created while
+    /// the HAL rebuilt its device graph) and the rest of both meetings was lost. The
+    /// gap until the track is back is filled with silence by the engine.
+    func reconnectUntilBack(_ track: Track) async {
+        let engine = track == .system ? systemEngine : micEngine
+        var attempt = 0
+        while isRecording, !Task.isCancelled {
             do {
-                try await micEngine.reconnect()
+                try await engine.reconnect()
                 if attempt > 0 {
-                    logger.info("Mic engine reconnect succeeded on retry \(attempt, privacy: .public)")
+                    logger.notice("\(track.rawValue, privacy: .public) track back after \(attempt, privacy: .public) failed reconnects")
                 }
                 return
             } catch {
-                lastError = error
-                logger.warning(
-                    "Mic engine reconnect failed (attempt \(attempt + 1, privacy: .public)): \(error.localizedDescription, privacy: .public)"
+                let delay = Self.reconnectRetryDelays[min(attempt, Self.reconnectRetryDelays.count - 1)]
+                attempt += 1
+                logger.error(
+                    "\(track.rawValue, privacy: .public) reconnect failed (attempt \(attempt, privacy: .public)), retrying in \(delay, privacy: .public): \(error.localizedDescription, privacy: .public)"
                 )
+                do {
+                    try await Task.sleep(for: delay)
+                } catch {
+                    return // Cancelled: the recording stops or a newer change took over.
+                }
             }
         }
-        logger.error(
-            "Mic engine reconnect failed after \(Self.micReconnectMaxRetries + 1, privacy: .public) attempts — mic track lost, system continues: \(lastError?.localizedDescription ?? "unknown", privacy: .public)"
-        )
+    }
+
+    /// Ends both reconnect tasks and waits for them, so no reconnect races the engines' stop.
+    private func cancelReconnects() async {
+        let tasks = [systemReconnectTask, micReconnectTask].compactMap(\.self)
+        systemReconnectTask = nil
+        micReconnectTask = nil
+        for task in tasks {
+            task.cancel()
+            await task.value
+        }
     }
 }
 
