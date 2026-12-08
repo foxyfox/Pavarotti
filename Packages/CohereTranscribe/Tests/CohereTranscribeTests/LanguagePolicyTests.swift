@@ -38,6 +38,14 @@ struct LanguagePolicyTests {
         #expect(LanguagePolicy.retryLanguage(afterRequesting: "auto", detected: nil) == "de")
     }
 
+    @Test("A model that detects the language itself keeps an answer without a detection")
+    func unreportedDetectionKept() {
+        #expect(LanguagePolicy.retryLanguage(afterRequesting: "auto", detected: nil, keepsUnreported: true) == nil)
+        #expect(LanguagePolicy.retryLanguage(afterRequesting: "auto", detected: "und", keepsUnreported: true) == nil)
+        #expect(LanguagePolicy.retryLanguage(afterRequesting: "auto", detected: "nl", keepsUnreported: true) == "de")
+        #expect(LanguagePolicy.retryLanguage(afterRequesting: "auto", detected: "en", keepsUnreported: true) == nil)
+    }
+
     @Test("Explicit requests are never redone")
     func explicitNeverRetried() {
         #expect(LanguagePolicy.retryLanguage(afterRequesting: "en", detected: "nl") == nil)
@@ -92,6 +100,7 @@ struct LanguagePolicyTests {
     @Test("Each model offers the languages of its model card")
     func modelLanguages() throws {
         #expect(CohereModel.fast.languages.count == 14)
+        #expect(CohereModel.transcribe2.languages == CohereModel.fast.languages)
         #expect(CohereModel.small.languages.count == 25)
         for model in CohereModel.all {
             #expect(Set(model.languages).isSuperset(of: ["de", "en"]))

@@ -2,9 +2,10 @@ import Foundation
 
 /// One speech model the local CrispASR runtime can serve.
 ///
-/// Four quantizations of Cohere Transcribe 03-2026, plus NVIDIA's much smaller Parakeet
-/// TDT 0.6B v3 for Macs with little memory. All run on Metal through CrispASR.
-/// ``recommended`` (Cohere Q5_0) is the best tested balance of size, speed and accuracy.
+/// Cohere Transcribe 2 and its Nano variant (December 2026), four quantizations of the
+/// older Cohere Transcribe 03-2026, plus NVIDIA's much smaller Parakeet TDT 0.6B v3. All run
+/// on Metal through CrispASR. ``recommended`` is Transcribe 2 at Q5_0: per its model card
+/// it has about 40 % fewer errors in German than 03-2026, at a smaller file.
 public struct CohereModel: Sendable, Hashable, Identifiable {
     /// The CrispASR backend that runs a model.
     public enum Backend: String, Sendable, Hashable {
@@ -13,23 +14,38 @@ public struct CohereModel: Sendable, Hashable, Identifiable {
         case cohere
         /// NVIDIA Parakeet TDT. It detects the language and times the words itself.
         case parakeet
+        /// Cohere Transcribe 2 and 2 Nano. They detect the language and time the words
+        /// themselves, and need CrispASR 0.8.57 or later.
+        case cohereV2 = "cohere_v2"
 
         /// Whether word times for meetings come from the separate aligner.
         public var usesWordAligner: Bool {
             self == .cohere
         }
 
-        /// Whether the model finds the language on its own. Parakeet ignores the requested
-        /// language and writes what it hears, so asking again in another language changes
-        /// nothing, and the server's language ID is not needed.
+        /// Whether the model finds the language on its own, so the server's Silero
+        /// language ID is not needed.
         public var detectsLanguage: Bool {
-            self == .parakeet
+            self != .cohere
+        }
+
+        /// Whether the model writes in the language it is asked for. Parakeet ignores the
+        /// requested language and writes what it hears, so asking again in another
+        /// language changes nothing.
+        public var followsRequestedLanguage: Bool {
+            self != .parakeet
+        }
+
+        /// The CrispASR runtime that runs the model. Cohere 03-2026 and Parakeet stay on
+        /// the release they were tested with.
+        public var runtime: CohereAsset {
+            self == .cohereV2 ? CohereAssetCatalog.currentRuntime : CohereAssetCatalog.runtime
         }
 
         /// The languages the model transcribes, as ISO 639-1 codes, from the model cards.
         public var languages: [String] {
             switch self {
-            case .cohere:
+            case .cohere, .cohereV2:
                 ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"]
             case .parakeet:
                 [
@@ -45,6 +61,58 @@ public struct CohereModel: Sendable, Hashable, Identifiable {
     public let displayName: String
     public let asset: CohereAsset
     public let backend: Backend
+
+    /// Cohere Transcribe 2 (2B) at Q5_0, the recommended model.
+    public static let transcribe2 = CohereModel(
+        id: "cohere-transcribe-2-q5_0",
+        displayName: String(localized: "Cohere Transcribe 2 (Q5_0, recommended)"),
+        asset: CohereAssetCatalog.transcribe2Asset(
+            file: "cohere-transcribe-2-q5_0.gguf",
+            size: 1_517_371_360,
+            sha256: "8d2d99e7e25647aba22f24abed561cf3effb0c8696d878bd81cb24a35c8b3d2d"
+        ),
+        backend: .cohereV2
+    )
+
+    public static let transcribe2Maximum = CohereModel(
+        id: "cohere-transcribe-2-q8_0",
+        displayName: String(localized: "Cohere Transcribe 2, maximum precision (Q8_0)"),
+        asset: CohereAssetCatalog.transcribe2Asset(
+            file: "cohere-transcribe-2-q8_0.gguf",
+            size: 2_313_732_064,
+            sha256: "4f9e7fa9b5af1f4f993d6984f2218ffa38502a8578dc821f99aecefbea561820"
+        ),
+        backend: .cohereV2
+    )
+
+    /// Transcribe 2 Nano (450M parameters) at Q8_0: a third of the 2B's size and still
+    /// more accurate in German than Cohere 03-2026, for Macs with little memory.
+    public static let nano = CohereModel(
+        id: "cohere-transcribe-2-nano-q8_0",
+        displayName: String(localized: "Cohere Transcribe 2 Nano (for older Macs)"),
+        asset: CohereAssetCatalog.transcribe2Asset(
+            file: "cohere-transcribe-2-nano-q8_0.gguf",
+            size: 504_498_240,
+            sha256: "190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037",
+            repository: CohereAssetCatalog.nanoRepository,
+            revision: CohereAssetCatalog.nanoRevision
+        ),
+        backend: .cohereV2
+    )
+
+    /// The smallest file of all: Transcribe 2 Nano at Q4_K.
+    public static let nanoSmallest = CohereModel(
+        id: "cohere-transcribe-2-nano-q4_k",
+        displayName: String(localized: "Cohere Transcribe 2 Nano, smallest (Q4_K)"),
+        asset: CohereAssetCatalog.transcribe2Asset(
+            file: "cohere-transcribe-2-nano-q4_k.gguf",
+            size: 283_641_920,
+            sha256: "8371a9b6f043166d2775094de78bf070f949959abb5739be247c5300b8deb3b6",
+            repository: CohereAssetCatalog.nanoRepository,
+            revision: CohereAssetCatalog.nanoRevision
+        ),
+        backend: .cohereV2
+    )
 
     /// Parakeet TDT 0.6B v3: about a quarter of Cohere's size and much faster, for older
     /// Macs. Its German is likely a little less accurate than Cohere's.
@@ -64,7 +132,7 @@ public struct CohereModel: Sendable, Hashable, Identifiable {
     /// The repository's newer Q4_K, about 220 MB smaller than the one TypeWhisper used.
     public static let compact = CohereModel(
         id: "cohere-transcribe-03-2026-q4_k",
-        displayName: String(localized: "Compact (Cohere Q4_K)"),
+        displayName: String(localized: "Cohere Transcribe 1, compact (Q4_K)"),
         asset: CohereAssetCatalog.modelAsset(
             file: "cohere-transcribe-q4_k.gguf",
             size: 1_289_178_240,
@@ -76,7 +144,7 @@ public struct CohereModel: Sendable, Hashable, Identifiable {
 
     public static let fast = CohereModel(
         id: "cohere-transcribe-03-2026-q5_0",
-        displayName: String(localized: "Fast (Cohere Q5_0, recommended)"),
+        displayName: String(localized: "Cohere Transcribe 1, fast (Q5_0)"),
         asset: CohereAssetCatalog.modelAsset(
             file: "cohere-transcribe-q5_0.gguf",
             size: 1_738_722_944,
@@ -87,7 +155,7 @@ public struct CohereModel: Sendable, Hashable, Identifiable {
 
     public static let precise = CohereModel(
         id: "cohere-transcribe-03-2026-q6_k",
-        displayName: String(localized: "Higher precision (Cohere Q6_K)"),
+        displayName: String(localized: "Cohere Transcribe 1, higher precision (Q6_K)"),
         asset: CohereAssetCatalog.modelAsset(
             file: "cohere-transcribe-q6_k.gguf",
             size: 1_981_355_648,
@@ -98,7 +166,7 @@ public struct CohereModel: Sendable, Hashable, Identifiable {
 
     public static let maximum = CohereModel(
         id: "cohere-transcribe-03-2026-q8_0",
-        displayName: String(localized: "Maximum precision (Cohere Q8_0, experimental)"),
+        displayName: String(localized: "Cohere Transcribe 1, maximum precision (Q8_0, experimental)"),
         asset: CohereAssetCatalog.modelAsset(
             file: "cohere-transcribe-q8_0.gguf",
             size: 2_423_803_520,
@@ -107,9 +175,11 @@ public struct CohereModel: Sendable, Hashable, Identifiable {
         backend: .cohere
     )
 
-    public static let all: [CohereModel] = [small, compact, fast, precise, maximum]
+    public static let all: [CohereModel] = [
+        transcribe2, transcribe2Maximum, nano, nanoSmallest, small, compact, fast, precise, maximum
+    ]
 
-    public static let recommended = fast
+    public static let recommended = transcribe2
 
     /// The languages the model transcribes, as ISO 639-1 codes.
     public var languages: [String] {

@@ -60,11 +60,16 @@ enum LanguagePolicy {
     }
 
     /// The language to redo the request in, or `nil` when the answer can be kept.
-    /// Only an automatic request is ever redone.
-    static func retryLanguage(afterRequesting requested: String, detected: String?) -> String? {
+    /// Only an automatic request is ever redone. With `keepsUnreported`, an answer without
+    /// a detected language is kept.
+    static func retryLanguage(
+        afterRequesting requested: String,
+        detected: String?,
+        keepsUnreported: Bool = false
+    ) -> String? {
         guard requested == "auto" else { return nil }
-        guard let code = normalized(detected), accepted.contains(code) else { return fallback }
-        return nil
+        guard let code = normalized(detected) else { return keepsUnreported ? nil : fallback }
+        return accepted.contains(code) ? nil : fallback
     }
 
     /// The language the text of the last request is in.

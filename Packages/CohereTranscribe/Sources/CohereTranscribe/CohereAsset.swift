@@ -51,10 +51,12 @@ public struct CohereAsset: Sendable, Hashable {
 /// The pinned files of the CrispASR runtime and its helper models.
 ///
 /// Versions, revisions and checksums match what the TypeWhisper fork runs today, so an
-/// existing TypeWhisper download can be reused byte for byte. The compact and small models
-/// are Pavarotti's own additions and are always downloaded.
+/// existing TypeWhisper download can be reused byte for byte. The compact, small and
+/// Transcribe 2 models are Pavarotti's own additions and are always downloaded.
 public enum CohereAssetCatalog {
     public static let crispASRVersion = "0.8.24"
+    /// The first CrispASR release that runs Cohere Transcribe 2 (`cohere_v2`).
+    public static let currentCrispASRVersion = "0.8.57"
 
     static let modelRepository = "cstr/cohere-transcribe-03-2026-GGUF"
     static let modelRevision = "2242638d5dfecc6f1dbe6c3a8713b97deb2e150f"
@@ -62,6 +64,10 @@ public enum CohereAssetCatalog {
     static let compactRevision = "4e98a8c31c95a92d651e60e3bfae4fe29fc6e026"
     static let parakeetRepository = "cstr/parakeet-tdt-0.6b-v3-GGUF"
     static let parakeetRevision = "dff69b0e675921ffd5a6133f5fbe2aac690d3ec3"
+    static let transcribe2Repository = "cstr/cohere-transcribe-2.0-GGUF"
+    static let transcribe2Revision = "2965d8452a2b9f951439f66bc287ec469a4118af"
+    static let nanoRepository = "cstr/cohere-transcribe-2.0-nano-GGUF"
+    static let nanoRevision = "9a191d6b52e9f34aeb69411cb801c0ec4931f857"
 
     /// The CrispASR command line runtime (server mode, Metal).
     public static let runtime = CohereAsset(
@@ -73,6 +79,22 @@ public enum CohereAssetCatalog {
         size: 15_656_391,
         sha256: "78397afd5aef2dbd6fa73f8d60800dd4d5725589fb4b04800efd2fb3ff88930c",
         kind: .tarGzip(installedFiles: [runtimeExecutablePath, "Runtime/crispasr-macos/libc2pa_c.dylib"])
+    )
+
+    /// CrispASR \(currentCrispASRVersion), for Cohere Transcribe 2. It sits next to the older
+    /// runtime, so the models tested with that one keep running on it unchanged.
+    public static let currentRuntime = CohereAsset(
+        name: "CrispASR \(currentCrispASRVersion)",
+        source: webURL(
+            "https://github.com/CrispStrobe/CrispASR/releases/download/v\(currentCrispASRVersion)/crispasr-macos.tar.gz"
+        ),
+        relativePath: "Runtime-\(currentCrispASRVersion)",
+        size: 19_327_448,
+        sha256: "f2a9e7a78eb6bf75182b59f8a25ffb8969096eb107c29d6f39f7a407c6b54e8d",
+        kind: .tarGzip(installedFiles: [
+            currentRuntimeExecutablePath,
+            "Runtime-\(currentCrispASRVersion)/crispasr-macos/libc2pa_c.dylib"
+        ])
     )
 
     /// Silero voice activity detection, required by the server's VAD pipeline.
@@ -119,14 +141,31 @@ public enum CohereAssetCatalog {
     )
 
     static let runtimeExecutablePath = "Runtime/crispasr-macos/crispasr"
+    static let currentRuntimeExecutablePath = "Runtime-\(currentCrispASRVersion)/crispasr-macos/crispasr"
 
-    /// Everything a model needs to run, the model itself first. Parakeet detects the
-    /// language itself and needs no language ID.
+    /// The `crispasr` executable of `runtime`, relative to the asset root.
+    static func executablePath(of runtime: CohereAsset) -> String {
+        runtime == currentRuntime ? currentRuntimeExecutablePath : runtimeExecutablePath
+    }
+
+    /// Everything a model needs to run, the model itself first. Parakeet and Transcribe 2
+    /// detect the language themselves and need no language ID.
     public static func assets(for model: CohereModel) -> [CohereAsset] {
-        switch model.backend {
-        case .cohere: [model.asset, voiceActivityModel, languageIdentificationModel, runtime]
-        case .parakeet: [model.asset, voiceActivityModel, runtime]
-        }
+        let runtime = model.backend.runtime
+        return model.backend.detectsLanguage
+            ? [model.asset, voiceActivityModel, runtime]
+            : [model.asset, voiceActivityModel, languageIdentificationModel, runtime]
+    }
+
+    /// A Transcribe 2 file, by default from the 2B repository.
+    static func transcribe2Asset(
+        file: String,
+        size: Int64,
+        sha256: String,
+        repository: String = transcribe2Repository,
+        revision: String = transcribe2Revision
+    ) -> CohereAsset {
+        modelAsset(file: file, size: size, sha256: sha256, repository: repository, revision: revision)
     }
 
     static func modelAsset(

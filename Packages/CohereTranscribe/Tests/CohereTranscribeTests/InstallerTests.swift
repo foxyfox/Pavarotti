@@ -204,9 +204,9 @@ struct AssetCatalogTests {
         #expect(Set(CohereModel.all.map(\.id)).count == CohereModel.all.count)
     }
 
-    @Test("A model needs itself, VAD, language ID and the runtime")
+    @Test("Cohere 03-2026 needs itself, VAD, language ID and the runtime")
     func assetsForModel() {
-        let assets = CohereAssetCatalog.assets(for: .recommended)
+        let assets = CohereAssetCatalog.assets(for: .fast)
         #expect(assets.map(\.name) == [
             CohereModel.fast.asset.name,
             CohereAssetCatalog.voiceActivityModel.name,
@@ -224,26 +224,59 @@ struct AssetCatalogTests {
         ])
     }
 
-    @Test("Only Cohere models use the word aligner and the language ID")
+    @Test("Transcribe 2 needs no language ID and runs on the newer runtime")
+    func assetsForTranscribe2() {
+        for model in [CohereModel.transcribe2, .transcribe2Maximum, .nano, .nanoSmallest] {
+            #expect(CohereAssetCatalog.assets(for: model).map(\.name) == [
+                model.asset.name,
+                CohereAssetCatalog.voiceActivityModel.name,
+                CohereAssetCatalog.currentRuntime.name
+            ])
+        }
+        #expect(CohereAssetCatalog.currentRuntime.relativePath != CohereAssetCatalog.runtime.relativePath)
+        #expect(CohereAssetCatalog.executablePath(of: CohereAssetCatalog.currentRuntime)
+            == "Runtime-0.8.57/crispasr-macos/crispasr")
+        #expect(CohereAssetCatalog.executablePath(of: CohereAssetCatalog.runtime) == "Runtime/crispasr-macos/crispasr")
+        #expect(CohereAssetCatalog.currentRuntime.installedFiles.contains(
+            CohereAssetCatalog.executablePath(of: CohereAssetCatalog.currentRuntime)
+        ))
+    }
+
+    @Test("Only Cohere 03-2026 uses the word aligner and the language ID")
     func backends() {
         #expect(CohereModel.small.backend == .parakeet)
         #expect(!CohereModel.small.backend.usesWordAligner)
         #expect(CohereModel.small.backend.detectsLanguage)
-        for model in CohereModel.all where model != .small {
+        #expect(!CohereModel.small.backend.followsRequestedLanguage)
+        for model in [CohereModel.compact, .fast, .precise, .maximum] {
             #expect(model.backend == .cohere)
             #expect(model.backend.usesWordAligner)
             #expect(!model.backend.detectsLanguage)
+            #expect(model.backend.followsRequestedLanguage)
+        }
+        for model in [CohereModel.transcribe2, .transcribe2Maximum, .nano, .nanoSmallest] {
+            #expect(model.backend == .cohereV2)
+            #expect(model.backend.rawValue == "cohere_v2")
+            #expect(!model.backend.usesWordAligner)
+            #expect(model.backend.detectsLanguage)
+            #expect(model.backend.followsRequestedLanguage)
         }
     }
 
-    @Test("The small and compact models come from their own pinned revisions")
+    @Test("Models come from their own pinned revisions")
     func pinnedRevisions() {
         let small = CohereModel.small.asset.source.absoluteString
         #expect(small.contains(CohereAssetCatalog.parakeetRepository))
         #expect(small.contains(CohereAssetCatalog.parakeetRevision))
         #expect(CohereModel.compact.asset.source.absoluteString.contains(CohereAssetCatalog.compactRevision))
         #expect(CohereModel.fast.asset.source.absoluteString.contains(CohereAssetCatalog.modelRevision))
-        #expect(CohereModel.recommended == .fast)
+        let transcribe2 = CohereModel.transcribe2.asset.source.absoluteString
+        #expect(transcribe2.contains(CohereAssetCatalog.transcribe2Repository))
+        #expect(transcribe2.contains(CohereAssetCatalog.transcribe2Revision))
+        let nano = CohereModel.nano.asset.source.absoluteString
+        #expect(nano.contains(CohereAssetCatalog.nanoRepository))
+        #expect(nano.contains(CohereAssetCatalog.nanoRevision))
+        #expect(CohereModel.recommended == .transcribe2)
     }
 
     @Test("The word aligner is pinned and optional")
@@ -260,6 +293,7 @@ struct AssetCatalogTests {
     @Test("Models are found by ID")
     func lookup() {
         #expect(CohereModel.model(id: "cohere-transcribe-03-2026-q5_0") == .fast)
+        #expect(CohereModel.model(id: "cohere-transcribe-2-q5_0") == .transcribe2)
         #expect(CohereModel.model(id: "nope") == nil)
     }
 }
