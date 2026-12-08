@@ -5,7 +5,7 @@ import Foundation
 /// Starts the server on first use and keeps it warm. In automatic mode it detects
 /// German or English and transcribes anything else as German; any other language the
 /// model knows can be chosen. Parakeet detects the language itself and writes whatever
-/// it hears.
+/// it hears. Transcribe 2 detects it itself too, but writes the language it is asked for.
 public actor CohereTranscriber {
     public let model: CohereModel
     public let installer: CohereInstaller
@@ -85,15 +85,21 @@ public actor CohereTranscriber {
         // automatic.
         let language = model.supports(language) ? language : .automatic
         let server = try await runningServer()
-        let detectsItself = model.backend.detectsLanguage
+        let backend = model.backend
         let serverDetects = await server.detectsLanguage
         var requested = LanguagePolicy.firstRequest(
             for: language,
-            detectionAvailable: detectsItself || serverDetects
+            detectionAvailable: backend.detectsLanguage || serverDetects
         )
         var answer = try await server.transcribe(request(audio: audio, filename: filename, language: requested))
-        if !detectsItself,
-           let retry = LanguagePolicy.retryLanguage(afterRequesting: requested, detected: answer.language)
+        if backend.followsRequestedLanguage,
+           let retry = LanguagePolicy.retryLanguage(
+               afterRequesting: requested,
+               detected: answer.language,
+               // A model that detects the language itself may not report it; its text is
+               // then kept instead of being redone in German every time.
+               keepsUnreported: backend.detectsLanguage
+           )
         {
             requested = retry
             answer = try await server.transcribe(request(audio: audio, filename: filename, language: retry))
@@ -108,7 +114,7 @@ public actor CohereTranscriber {
         }
         return CohereTranscription(
             text: answer.text.trimmingCharacters(in: .whitespacesAndNewlines),
-            language: detectsItself
+            language: !backend.followsRequestedLanguage
                 ? LanguagePolicy.heardLanguage(requested: requested, detected: answer.language)
                 : LanguagePolicy.resolvedLanguage(requested: requested, detected: answer.language),
             segments: segments
@@ -155,7 +161,7 @@ public actor CohereTranscriber {
         }
         let root = installer.root
         let configuration = CrispASRServer.Configuration(
-            executable: root.appending(path: CohereAssetCatalog.runtimeExecutablePath),
+            executable: root.appending(path: CohereAssetCatalog.executablePath(of: model.backend.runtime)),
             model: root.appending(path: model.asset.relativePath),
             modelID: model.id,
             backend: model.backend,

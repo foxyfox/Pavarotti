@@ -161,6 +161,25 @@ struct RequestAndResponseTests {
         #expect(!arguments.contains("--aligner-model"))
     }
 
+    @Test("Transcribe 2 runs its own backend with clean transcripts and no language ID")
+    func transcribe2Arguments() {
+        let root = URL(fileURLWithPath: "/tmp/cohere")
+        let configuration = CrispASRServer.Configuration(
+            executable: root.appending(path: "crispasr"),
+            model: root.appending(path: "transcribe2.gguf"),
+            modelID: "t",
+            backend: .cohereV2,
+            voiceActivityModel: root.appending(path: "vad.bin"),
+            languageIdentificationModel: nil,
+            cacheDirectory: root
+        )
+        let arguments = configuration.arguments(port: 9000)
+        #expect(arguments.starts(with: ["--server", "--backend", "cohere_v2", "--model", "/tmp/cohere/transcribe2.gguf"]))
+        #expect(Array(arguments.suffix(2)) == ["--transcript-mode", "clean"])
+        #expect(!arguments.contains("--lid-backend"))
+        #expect(!arguments.contains("--aligner-model"))
+    }
+
     @Test("A free loopback port can be reserved")
     func reservesPort() throws {
         let port = try LoopbackPort.reserve()

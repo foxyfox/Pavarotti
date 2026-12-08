@@ -2,7 +2,8 @@ import Darwin
 import Foundation
 import os
 
-/// Runs `crispasr --server` with the model's backend (Cohere or Parakeet) on a loopback port.
+/// Runs `crispasr --server` with the model's backend (Cohere, Cohere Transcribe 2 or
+/// Parakeet) on a loopback port.
 ///
 /// The server keeps the model loaded on Metal, so dictations after the first one only
 /// pay for inference. It is started through a small shell guard that stops it when
@@ -66,6 +67,11 @@ public actor CrispASRServer {
                 "--threads", String(threads),
                 "--gpu-backend", "metal"
             ]
+            if backend == .cohereV2 {
+                // Leaves out fillers ("äh"), false starts and repetitions, as dictation
+                // and meeting notes want them. Transcribe 2 writes them by default.
+                arguments += ["--transcript-mode", "clean"]
+            }
             if let wordAligner {
                 // Cohere has rough word times of its own; the aligner replaces them.
                 arguments += ["--aligner-model", wordAligner.path, "--force-aligner"]
@@ -133,7 +139,8 @@ public actor CrispASRServer {
             throw error
         }
         self.endpoint = endpoint
-        Self.logger.info("CrispASR \(CohereAssetCatalog.crispASRVersion, privacy: .public) ready on port \(port)")
+        let runtime = configuration.executable.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent
+        Self.logger.info("CrispASR (\(runtime, privacy: .public)) ready on port \(port)")
     }
 
     /// Stops the server. Safe to call when it is not running.

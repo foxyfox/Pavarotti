@@ -31,7 +31,7 @@ public actor CohereDictationEngine: DictationTranscribing {
     }
 
     /// Whether meetings with this model get their word times from the aligner. Parakeet
-    /// times the words itself; an unknown model is treated like Cohere.
+    /// and Transcribe 2 time the words themselves; an unknown model is treated like Cohere.
     public nonisolated func usesWordAligner(modelID: String) -> Bool {
         CohereModel.model(id: modelID)?.backend.usesWordAligner ?? true
     }
