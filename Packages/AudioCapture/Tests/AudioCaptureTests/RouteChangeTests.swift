@@ -172,30 +172,77 @@ struct RouteChangeTests {
         ctx.deviceChangeProvider.finish()
     }
 
-    @Test("Permanent reconnect failure exhausts retries — mic continues")
-    func permanentReconnectFailureExhaustsRetries() async throws {
+    @Test("Failing system reconnect keeps retrying until the recording stops — mic continues")
+    func failingSystemReconnectKeepsRetrying() async throws {
         let ctx = try TestRecorderFactory.make()
         defer { TestRecorderFactory.cleanup(ctx) }
 
         try await ctx.recorder.start(paths: ctx.paths)
         try await ctx.deviceChangeProvider.waitUntilReady()
 
-        // All reconnect attempts will fail.
+        // Every reconnect attempt fails.
         ctx.systemEngine.setReconnectError(CaptureError.tapCreationFailed(-1))
 
         ctx.deviceChangeProvider.send(.outputChanged)
-        // 3 attempts with 2 retry delays (300ms each). Fake engine has no settle
-        // delay — only the retry delays apply. Generous wait to avoid flakiness.
+        // Attempts at 0, 0.3 and 0.9 s; the fourth comes at 2.1 s.
         try await Task.sleep(for: .milliseconds(1500))
+        #expect(ctx.systemEngine.reconnectCount >= 3, "must not give up after the first failures")
 
-        // Should have tried 1 + maxRetries = 3 total reconnect calls.
-        let expectedAttempts = AudioRecorder.systemReconnectMaxRetries + 1
-        #expect(ctx.systemEngine.reconnectCount == expectedAttempts)
-
-        // Mic engine was not touched.
+        // The mic engine was not touched.
         #expect(ctx.micEngine.stopCount == 0)
         #expect(ctx.micEngine.reconnectCount == 0)
 
+        // Stopping ends the retries and still stops the engine (closes its file).
+        await ctx.recorder.stop()
+        let attemptsAtStop = ctx.systemEngine.reconnectCount
+        #expect(ctx.systemEngine.stopCount == 1)
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(ctx.systemEngine.reconnectCount == attemptsAtStop, "no reconnect after stop()")
+
+        ctx.deviceChangeProvider.finish()
+    }
+
+    @Test("System reconnect that fails for a while comes back")
+    func systemReconnectComesBackAfterSeveralFailures() async throws {
+        let ctx = try TestRecorderFactory.make()
+        defer { TestRecorderFactory.cleanup(ctx) }
+
+        try await ctx.recorder.start(paths: ctx.paths)
+        try await ctx.deviceChangeProvider.waitUntilReady()
+
+        // Three failures: more than upstream's whole retry budget.
+        ctx.systemEngine.setTransientReconnectError(CaptureError.tapCreationFailed(-1), failureCount: 3)
+
+        ctx.deviceChangeProvider.send(.outputChanged)
+        // Attempts at 0, 0.3, 0.9 and 2.1 s; the fourth succeeds.
+        try await Task.sleep(for: .milliseconds(3000))
+        #expect(ctx.systemEngine.reconnectCount == 4)
+
+        // An input change while the system track was down was not held up.
+        ctx.deviceChangeProvider.send(.inputChanged)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(ctx.micEngine.reconnectCount == 1)
+
+        ctx.deviceChangeProvider.finish()
+    }
+
+    @Test("A mic change is handled while the system track is still retrying")
+    func micChangeNotBlockedBySystemRetry() async throws {
+        let ctx = try TestRecorderFactory.make()
+        defer { TestRecorderFactory.cleanup(ctx) }
+
+        try await ctx.recorder.start(paths: ctx.paths)
+        try await ctx.deviceChangeProvider.waitUntilReady()
+
+        ctx.systemEngine.setReconnectError(CaptureError.tapCreationFailed(-1))
+        ctx.deviceChangeProvider.send(.outputChanged)
+        try await Task.sleep(for: .milliseconds(100))
+        ctx.deviceChangeProvider.send(.inputChanged)
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(ctx.micEngine.reconnectCount == 1)
+
+        await ctx.recorder.stop()
         ctx.deviceChangeProvider.finish()
     }
 
@@ -232,27 +279,29 @@ struct RouteChangeTests {
         ctx.deviceChangeProvider.finish()
     }
 
-    @Test("Permanent mic reconnect failure exhausts retries — system continues")
-    func permanentMicReconnectFailureExhaustsRetries() async throws {
+    @Test("Failing mic reconnect keeps retrying until the recording stops — system continues")
+    func failingMicReconnectKeepsRetrying() async throws {
         let ctx = try TestRecorderFactory.make()
         defer { TestRecorderFactory.cleanup(ctx) }
 
         try await ctx.recorder.start(paths: ctx.paths)
         try await ctx.deviceChangeProvider.waitUntilReady()
 
-        // All reconnect attempts will fail.
+        // Every reconnect attempt fails.
         ctx.micEngine.setReconnectError(CaptureError.micEngineFailed("permanent"))
 
         ctx.deviceChangeProvider.send(.inputChanged)
         try await Task.sleep(for: .milliseconds(1500))
+        #expect(ctx.micEngine.reconnectCount >= 3)
 
-        // Should have tried 1 + maxRetries = 3 total reconnect calls.
-        let expectedAttempts = AudioRecorder.micReconnectMaxRetries + 1
-        #expect(ctx.micEngine.reconnectCount == expectedAttempts)
-
-        // System engine was not touched.
+        // The system engine was not touched.
         #expect(ctx.systemEngine.stopCount == 0)
         #expect(ctx.systemEngine.reconnectCount == 0)
+
+        await ctx.recorder.stop()
+        let attemptsAtStop = ctx.micEngine.reconnectCount
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(ctx.micEngine.reconnectCount == attemptsAtStop, "no reconnect after stop()")
 
         ctx.deviceChangeProvider.finish()
     }

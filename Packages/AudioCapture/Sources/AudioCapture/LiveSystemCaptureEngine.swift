@@ -202,10 +202,15 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
             // Partial-reconnect cleanup: tear down any hardware and the
             // writer thread that were created before the throw. Without
             // this, a failed startIOProc() leaks a running writer
-            // thread and orphaned aggregate/tap, and the capturingFlag
-            // reset below prevents stop() from ever cleaning them up.
+            // thread and orphaned aggregate/tap.
+            //
+            // Pavarotti: the session stays open (capturingFlag and file). Upstream
+            // cleared the flag here, which turned every later reconnect into a
+            // silent no-op and made stop() skip closing the file: one failed tap
+            // creation after a device switch ended the system track for the rest
+            // of the meeting (2026-12-04, 2026-12-08). The recorder retries; the
+            // gap is filled with silence once audio flows again.
             teardownHardware()
-            capturingFlag.store(false, ordering: .releasing)
             throw error
         }
     }
