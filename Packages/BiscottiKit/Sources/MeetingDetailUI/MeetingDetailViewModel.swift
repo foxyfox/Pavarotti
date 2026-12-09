@@ -813,6 +813,7 @@ public extension MeetingDetailViewModel {
         // If selecting the preferred version, clear the override
         if versionID == detail?.preferredTranscript?.id {
             selectedTranscript = nil
+            await loadConfirmedSpeakers()
             return
         }
 
@@ -823,6 +824,7 @@ public extension MeetingDetailViewModel {
         } catch {
             selectedTranscript = nil
         }
+        await loadConfirmedSpeakers()
     }
 
     /// Updates notes and debounces autosave to the store.

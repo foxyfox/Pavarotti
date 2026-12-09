@@ -570,3 +570,5 @@
 "The AI suggests %@. Confirm it, or pick someone else." = "Die KI schlägt %@ vor. Bestätige es oder wähle jemand anderen.";
 "Confirm %@" = "%@ bestätigen";
 "Manage People…" = "Personen verwalten…";
+"Voice from TypeWhisper" = "Stimme aus TypeWhisper";
+"%@ and TypeWhisper" = "%@ und TypeWhisper";

@@ -14,6 +14,8 @@ struct PeopleSettingsSection: View {
     @State private var duplicates: [DuplicateSuggestion] = []
     @State private var expanded: Set<UUID> = []
     @State private var loaded = false
+    /// People with a voice taken over from TypeWhisper.
+    @State private var importedVoices: Set<UUID> = []
 
     var body: some View {
         Group {
@@ -112,6 +114,7 @@ struct PeopleSettingsSection: View {
                             speakerID: speakerID, personID: nil, for: speaker.transcriptID
                         )
                     }
+                    appCore.meetingNoteSourceChanged(meetingID: speaker.meetingID)
                     await reload()
                 }
             }
@@ -141,8 +144,12 @@ struct PeopleSettingsSection: View {
 
     private func voiceSummary(_ overview: PersonOverviewData) -> String {
         let teaching = overview.speakers.count(where: { $0.userSet && $0.seconds >= 15 })
-        if overview.speakers.isEmpty { return String(localized: "No voice yet") }
-        return String(localized: "Voice from \(teaching) of \(overview.speakers.count) meetings")
+        let imported = importedVoices.contains(overview.id)
+        if overview.speakers.isEmpty {
+            return imported ? String(localized: "Voice from TypeWhisper") : String(localized: "No voice yet")
+        }
+        let meetings = String(localized: "Voice from \(teaching) of \(overview.speakers.count) meetings")
+        return imported ? String(localized: "\(meetings) and TypeWhisper") : meetings
     }
 
     private func speakerDetail(_ speaker: PersonSpeakerData) -> String {
@@ -165,6 +172,7 @@ struct PeopleSettingsSection: View {
 
     private func reload() async {
         people = await (try? appCore.store.peopleOverview()) ?? []
+        importedVoices = Set(appCore.intelligence.importedVoices?.load().compactMap(\.personID) ?? [])
         duplicates = await (try? PeopleDuplicates.load(
             store: appCore.store, imported: appCore.intelligence.importedVoices
         )) ?? []
