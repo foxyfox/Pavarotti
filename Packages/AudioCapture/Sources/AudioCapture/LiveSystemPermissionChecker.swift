@@ -26,12 +26,19 @@ final class LiveSystemPermissionChecker: SystemPermissionChecker, @unchecked Sen
         totalDurationCentiseconds.load(ordering: .acquiring) < checkWindowCentiseconds
     }
 
+    /// Pavarotti: whether the engine should keep feeding samples: during the
+    /// window, and after it until the first non-zero sample. A Mac that plays
+    /// nothing at the start delivers exact zeros; the first sound then clears
+    /// the warning instead of leaving it up for the whole recording.
+    var wantsSamples: Bool {
+        isWithinCheckWindow || !hasNonZero.load(ordering: .acquiring)
+    }
+
     /// Called from the writer thread with each batch of system audio samples.
     /// Accepts an `UnsafeBufferPointer` to avoid allocating a `[Float]` copy
     /// on every callback.
     func ingestSamples(_ samples: UnsafeBufferPointer<Float>, duration: Double) {
-        // Only check the first ~2 seconds of audio.
-        guard isWithinCheckWindow else { return }
+        guard wantsSamples else { return }
 
         let centiseconds = Int(duration * 100)
         totalDurationCentiseconds.wrappingAdd(centiseconds, ordering: .releasing)
