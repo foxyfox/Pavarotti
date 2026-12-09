@@ -334,8 +334,9 @@ public final class AppCore {
     /// linked again automatically when their recording stops.
     var calendarUnlinkedMeetingIDs: Set<UUID> = []
 
-    /// The auto-stop countdown task. Cancelled on keepRecording or manual stop.
-    private var countdownTask: Task<Void, Never>?
+    /// The auto-stop countdown task (cancelled on keepRecording or manual stop)
+    /// and Pavarotti's join phase after Join & Record.
+    var autoStopGuard = AutoStopGuard()
 
     /// Calendar-start notification timer tasks, keyed by event composite key.
     private var calendarTimerTasks: [String: Task<Void, Never>] = [:]
@@ -1303,6 +1304,7 @@ extension AppCore {
     /// When all non-Biscotti mic users stop (>=1 -> 0 transition),
     /// begin auto-stop countdown regardless of how the recording started.
     private func handleAllMicUsersStopped() {
+        autoStopGuard.micUsersAbsent = true
         guard stopRecordingAutomatically else {
             detectionLogger.notice("Received .allMicUsersStopped -- no countdown: stopRecordingAutomatically is off")
             return
@@ -1311,6 +1313,26 @@ extension AppCore {
             detectionLogger.notice("Received .allMicUsersStopped -- no countdown: not recording")
             return
         }
+        // Pavarotti: while the user is still joining after Join & Record
+        // (lobby, Google account switch), the mic going quiet is expected.
+        // The join phase arms the countdown when it ends instead.
+        guard !autoStopGuard.isJoining(meetingID) else {
+            detectionLogger.notice("Received .allMicUsersStopped -- countdown deferred: still joining")
+            return
+        }
+        beginAutoStopCountdown(meetingID: meetingID)
+    }
+
+    /// Pavarotti: Join & Record's join phase ended. When no other app has used
+    /// the mic since it went quiet, the normal countdown starts now.
+    func endJoinPhase(meetingID: UUID) {
+        guard autoStopGuard.joiningMeetingID == meetingID else { return }
+        autoStopGuard.joiningMeetingID = nil
+        autoStopGuard.joinPhaseTask = nil
+        guard autoStopGuard.micUsersAbsent, stopRecordingAutomatically,
+              case .recording(meetingID) = runState, autoStop == nil
+        else { return }
+        detectionLogger.notice("Join phase ended with no mic users -- auto-stop countdown")
         beginAutoStopCountdown(meetingID: meetingID)
     }
 
@@ -1318,6 +1340,7 @@ extension AppCore {
     /// silently cancel the auto-stop countdown for the current recording
     /// (card and notification). No-op when no countdown is active.
     private func handleMicUsersResumed() {
+        autoStopGuard.micUsersAbsent = false
         guard case let .recording(meetingID) = runState,
               autoStop?.meetingID == meetingID
         else {
@@ -1395,7 +1418,7 @@ extension AppCore {
     }
 
     private func beginAutoStopCountdown(meetingID: UUID) {
-        countdownTask?.cancel()
+        autoStopGuard.countdownTask?.cancel()
 
         let seconds = autoStopSeconds
         let sched = scheduler
@@ -1412,7 +1435,7 @@ extension AppCore {
             "Auto-stop countdown begin: \(seconds, privacy: .public)s, meeting=\(meetingID.uuidString, privacy: .public)"
         )
 
-        countdownTask = Task { [weak self] in
+        autoStopGuard.countdownTask = Task { [weak self] in
             // Present a single static notification (no per-second updates).
             await notif.present(
                 .stopCountdown(
@@ -1449,8 +1472,10 @@ extension AppCore {
                 "Auto-stop countdown \(outcome, privacy: .public): reason=\(reason.rawValue, privacy: .public), meeting=\(meetingID.uuidString, privacy: .public)"
             )
         }
-        countdownTask?.cancel()
-        countdownTask = nil
+        // Pavarotti: Keep Recording and every stop also end the join phase.
+        autoStopGuard.endJoinPhase()
+        autoStopGuard.countdownTask?.cancel()
+        autoStopGuard.countdownTask = nil
         autoStop = nil
         // Fire-and-forget: removing the countdown notification is a
         // best-effort UI cleanup (remove pending + delivered banners).
@@ -1470,8 +1495,13 @@ extension AppCore {
     private func consumeNotificationActions() async {
         for await action in notifications.actions() {
             switch action {
-            case let .openAndRecord(eventKey):
-                await recordDetectedEvent(eventKey: eventKey)
+            case let .openAndRecord(eventKey?):
+                // Pavarotti: a calendar notification (Record & Join, Record) comes
+                // before the user is in the call, like Join & Record in the app.
+                await startJoiningRecording(eventKey: eventKey)
+
+            case .openAndRecord(nil):
+                await recordDetectedEvent(eventKey: nil)
 
             case .keepRecording:
                 keepRecording()
@@ -2130,5 +2160,32 @@ public extension AppCore {
         route = .home
         MemoryPressure.relieve(after: 4, reason: "recording-discard")
         return meetingID
+    }
+}
+
+// MARK: - Join & Record
+
+// Pavarotti: in this file because the join phase sleeps on the private scheduler.
+public extension AppCore {
+    /// Starts a recording for a call the user is about to join (Join & Record).
+    /// For the first minutes the mic going quiet does not stop the recording,
+    /// so joining through a lobby or switching Google accounts keeps one
+    /// recording running. See `AutoStopGuard`.
+    func startJoiningRecording(eventKey: String?) async {
+        await startRecording(eventKey: eventKey)
+        guard case let .recording(meetingID) = runState else { return }
+        autoStopGuard.endJoinPhase()
+        autoStopGuard.joiningMeetingID = meetingID
+        autoStopGuard.micUsersAbsent = false
+        let sched = scheduler
+        autoStopGuard.joinPhaseTask = Task { [weak self] in
+            do {
+                try await sched.sleep(for: AutoStopGuard.joinPhase)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            self?.endJoinPhase(meetingID: meetingID)
+        }
     }
 }
