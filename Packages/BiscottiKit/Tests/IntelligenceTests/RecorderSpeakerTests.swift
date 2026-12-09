@@ -92,6 +92,35 @@ struct RecorderSpeakerTests {
         #expect(RecorderSpeaker.recorder(in: RecorderSpeaker.shares(of: short, mic: mic, system: system)) == nil)
     }
 
+    @Test("a few seconds of the recorder split off as another speaker are the recorder too")
+    func splitOffRecorder() {
+        // Speaker 0 talks into the mic, 1 is remote, 2 is 3 s of the user's voice split off.
+        let segments = [
+            Self.segment(0, from: 0, to: 6), Self.segment(1, from: 6, to: 12),
+            Self.segment(0, from: 12, to: 18), Self.segment(2, from: 18, to: 21)
+        ]
+        let mic = Self.energies(seconds: 21, loud: [0 ... 6, 12 ... 21])
+        let system = Self.energies(seconds: 21, loud: [6 ... 12])
+
+        let shares = RecorderSpeaker.shares(of: segments, mic: mic, system: system)
+
+        #expect(RecorderSpeaker.recorders(in: shares) == [0, 2])
+    }
+
+    @Test("a short remote speaker stays someone else, and no recorder names nobody")
+    func shortRemoteSpeaker() {
+        let segments = [
+            Self.segment(0, from: 0, to: 6), Self.segment(1, from: 6, to: 12), Self.segment(2, from: 12, to: 15)
+        ]
+        let mic = Self.energies(seconds: 15, loud: [0 ... 6])
+        let system = Self.energies(seconds: 15, loud: [6 ... 15])
+        #expect(RecorderSpeaker.recorders(in: RecorderSpeaker.shares(of: segments, mic: mic, system: system)) == [0])
+
+        let room = Self.energies(seconds: 15, loud: [0 ... 15])
+        let silent = Self.energies(seconds: 15, loud: [])
+        #expect(RecorderSpeaker.recorders(in: RecorderSpeaker.shares(of: segments, mic: room, system: silent)).isEmpty)
+    }
+
     @Test("a track's energy is summed per tenth of a second")
     func frameEnergies() throws {
         let url = folder.appending(path: "constant.caf")

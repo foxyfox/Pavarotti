@@ -1240,6 +1240,7 @@ extension AppCore {
         detectionLogger.info(
             "Received .started for \(app.bundleID)"
         )
+        settleJoinPhase()
 
         // Suppress if monitor is off
         guard monitorForMeetings else {
@@ -1305,6 +1306,7 @@ extension AppCore {
     /// begin auto-stop countdown regardless of how the recording started.
     private func handleAllMicUsersStopped() {
         autoStopGuard.micUsersAbsent = true
+        autoStopGuard.cancelSettling()
         guard stopRecordingAutomatically else {
             detectionLogger.notice("Received .allMicUsersStopped -- no countdown: stopRecordingAutomatically is off")
             return
@@ -1327,8 +1329,8 @@ extension AppCore {
     /// the mic since it went quiet, the normal countdown starts now.
     func endJoinPhase(meetingID: UUID) {
         guard autoStopGuard.joiningMeetingID == meetingID else { return }
-        autoStopGuard.joiningMeetingID = nil
-        autoStopGuard.joinPhaseTask = nil
+        autoStopGuard.endJoinPhase()
+        detectionLogger.notice("Join phase ended")
         guard autoStopGuard.micUsersAbsent, stopRecordingAutomatically,
               case .recording(meetingID) = runState, autoStop == nil
         else { return }
@@ -1341,6 +1343,7 @@ extension AppCore {
     /// (card and notification). No-op when no countdown is active.
     private func handleMicUsersResumed() {
         autoStopGuard.micUsersAbsent = false
+        settleJoinPhase()
         guard case let .recording(meetingID) = runState,
               autoStop?.meetingID == meetingID
         else {
@@ -2181,6 +2184,24 @@ public extension AppCore {
         autoStopGuard.joinPhaseTask = Task { [weak self] in
             do {
                 try await sched.sleep(for: AutoStopGuard.joinPhase)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            self?.endJoinPhase(meetingID: meetingID)
+        }
+    }
+
+    /// Pavarotti: a meeting app took the mic while the user is joining. When it keeps
+    /// it for `AutoStopGuard.settle` (no `.allMicUsersStopped` in between), the user
+    /// is in the call and the join phase ends, so hanging up stops as usual.
+    internal func settleJoinPhase() {
+        guard case let .recording(meetingID) = runState, autoStopGuard.isJoining(meetingID) else { return }
+        autoStopGuard.cancelSettling()
+        let sched = scheduler
+        autoStopGuard.settleTask = Task { [weak self] in
+            do {
+                try await sched.sleep(for: AutoStopGuard.settle)
             } catch {
                 return
             }

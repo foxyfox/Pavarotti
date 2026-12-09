@@ -17,6 +17,10 @@ enum RecorderSpeaker {
     static let maximumOtherMicShare = 0.5
     /// Speakers who spoke less than this are left out of the comparison.
     static let minimumSpeechSeconds = 5.0
+    /// A short speaker this much on the microphone, next to a found recorder, is the
+    /// recorder too: diarization splits a few seconds of the user's voice off as their
+    /// own speaker, which a voice profile then named as someone else.
+    static let minimumSplitMicShare = 0.9
 
     /// Where one speaker's speech energy is: on the microphone or in the system audio.
     struct Share: Equatable {
@@ -29,17 +33,32 @@ enum RecorderSpeaker {
         }
     }
 
-    /// The speaker who recorded the meeting, from its two tracks; `nil` when the tracks
-    /// cannot be read or no speaker clearly stands out. Reads the files off the main thread.
-    static func find(in transcript: TranscriptData, mic: URL?, system: URL?) async -> Int? {
-        guard let mic, let system else { return nil }
+    /// The speakers who are the one who recorded the meeting, from its two tracks (see
+    /// ``recorders(in:)``); empty when the tracks cannot be read or no speaker clearly
+    /// stands out. Reads the files off the main thread.
+    static func find(in transcript: TranscriptData, mic: URL?, system: URL?) async -> [Int] {
+        guard let mic, let system else { return [] }
         let segments = transcript.segments
         return await Task.detached(priority: .utility) {
             let micEnergies = frameEnergies(of: mic)
             let systemEnergies = frameEnergies(of: system)
-            guard !micEnergies.isEmpty, !systemEnergies.isEmpty else { return nil }
-            return recorder(in: shares(of: segments, mic: micEnergies, system: systemEnergies))
+            guard !micEnergies.isEmpty, !systemEnergies.isEmpty else { return [] }
+            return recorders(in: shares(of: segments, mic: micEnergies, system: systemEnergies))
         }.value
+    }
+
+    /// The recorder and the short speakers split off their voice: speakers under
+    /// ``minimumSpeechSeconds`` almost only on the microphone. Empty without a recorder.
+    static func recorders(in shares: [Int: Share]) -> [Int] {
+        guard let recorder = recorder(in: shares) else { return [] }
+        let split = shares
+            .filter { speakerID, share in
+                speakerID != recorder && share.seconds < minimumSpeechSeconds
+                    && (share.micShare ?? 0) >= minimumSplitMicShare
+            }
+            .keys
+            .sorted()
+        return [recorder] + split
     }
 
     /// Each speaker's speech energy on both tracks, over the frames of their segments.
@@ -164,29 +183,34 @@ extension RecorderSpeaker {
         return await namingUser(meetingID: meetingID, detail: detail, transcript: transcript, human: human, store: store)
     }
 
-    /// Names the speaker who recorded the meeting as the user, as an AI assignment, when
-    /// nobody named that speaker or the user by hand. Returns `human` with them added, so
-    /// the AI keeps the assignment and the summary uses the name.
+    /// Names the speaker who recorded the meeting (and short speakers split off their
+    /// voice) as the user, as an AI assignment, when nobody named that speaker or the user
+    /// by hand. Returns `human` with them added, so the AI keeps the assignment and the
+    /// summary uses the name.
     static func namingUser(
         meetingID: UUID, detail: MeetingDetailData, transcript: TranscriptData,
         human: [Int: PersonData], store: DataStore
     ) async -> [Int: PersonData] {
-        guard let refs = try? await store.audioFileRefs(meetingID: meetingID),
-              let speakerID = await find(in: transcript, mic: refs.mic, system: refs.system),
-              human[speakerID] == nil
-        else {
-            return human
-        }
+        guard let refs = try? await store.audioFileRefs(meetingID: meetingID) else { return human }
+        let found = await find(in: transcript, mic: refs.mic, system: refs.system)
+        guard let speakerID = found.first, human[speakerID] == nil else { return human }
+        let speakerIDs = found.filter { human[$0] == nil }
         do {
             guard let user = try await userPerson(for: detail, store: store),
                   !human.values.contains(where: { $0.id == user.id })
             else {
                 return human
             }
-            try await store.setSpeakerAssignments([speakerID: user.id], for: transcript.id)
+            let assignments = Dictionary(uniqueKeysWithValues: speakerIDs.map { ($0, user.id) })
+            try await store.setSpeakerAssignments(assignments, for: transcript.id)
             logger.notice("Speaker \(speakerID, privacy: .public) recorded the meeting on the microphone; named as the user")
+            if speakerIDs.count > 1 {
+                logger.notice("Short microphone-only speakers \(speakerIDs.dropFirst().map(String.init).joined(separator: ","), privacy: .public) are the user too")
+            }
             var named = human
-            named[speakerID] = user
+            for id in speakerIDs {
+                named[id] = user
+            }
             return named
         } catch {
             logger.error("Could not name the user: \(error.localizedDescription, privacy: .public)")
