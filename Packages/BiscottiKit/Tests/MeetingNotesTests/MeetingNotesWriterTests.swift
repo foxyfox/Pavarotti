@@ -54,6 +54,23 @@ struct MeetingNotesWriterTests {
         try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
     }
 
+    @Test("Notes that failed are kept as pending, once each, until written")
+    func pendingNotes() throws {
+        let fix = try makeFixture()
+        defer { fix.cleanUp() }
+        let other = UUID()
+
+        fix.store.setPending(true, for: meetingID)
+        fix.store.setPending(true, for: other)
+        fix.store.setPending(true, for: meetingID)
+        #expect(fix.store.pendingMeetingIDs() == [other, meetingID])
+
+        fix.store.setPending(false, for: other)
+        #expect(fix.store.pendingMeetingIDs() == [meetingID])
+        fix.store.setPending(false, for: meetingID)
+        #expect(fix.store.pendingMeetingIDs().isEmpty)
+    }
+
     @Test("The note file is found while it is still there")
     func existingNote() throws {
         let fixture = try makeFixture()
