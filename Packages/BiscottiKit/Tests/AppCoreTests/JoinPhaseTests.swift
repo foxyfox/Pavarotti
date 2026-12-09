@@ -94,6 +94,57 @@ struct JoinPhaseTests {
         _ = await fix.core.stopRecording()
     }
 
+    @Test("in the call for 30 s ends the join phase, so hanging up stops as usual")
+    @MainActor
+    func settledCallEndStartsCountdown() async throws {
+        let (fix, scheduler) = try await makeJoiningFixture("JoinPhaseSettled")
+        defer { fix.cleanup() }
+        guard case let .recording(meetingID) = fix.core.runState else {
+            Issue.record("Expected recording"); return
+        }
+
+        // Private account preview, account switch, business account call.
+        fix.fakeActivitySource.emit(Self.safariMic)
+        try await Task.sleep(for: .milliseconds(200))
+        fix.fakeActivitySource.emit(Self.safariQuiet)
+        try await Task.sleep(for: .milliseconds(300))
+        fix.fakeActivitySource.emit(Self.safariMic)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(fix.core.autoStopGuard.isJoining(meetingID))
+
+        scheduler.advance(by: AutoStopGuard.settle)
+        try await pollUntil { !fix.core.autoStopGuard.isJoining(meetingID) }
+        #expect(fix.core.autoStop == nil)
+
+        // Hanging up a minute into the call stops the recording.
+        fix.fakeActivitySource.emit(Self.safariQuiet)
+        try await pollUntil { fix.core.autoStop != nil }
+        scheduler.advance(by: .seconds(10))
+        try await pollUntil { fix.core.runState == .idle }
+        #expect(fix.core.recording.state.isRecording == false)
+    }
+
+    @Test("the mic going quiet before 30 s keeps the join phase")
+    @MainActor
+    func shortPreviewKeepsJoinPhase() async throws {
+        let (fix, scheduler) = try await makeJoiningFixture("JoinPhaseShortPreview")
+        defer { fix.cleanup() }
+        guard case let .recording(meetingID) = fix.core.runState else {
+            Issue.record("Expected recording"); return
+        }
+
+        fix.fakeActivitySource.emit(Self.safariMic)
+        try await Task.sleep(for: .milliseconds(200))
+        fix.fakeActivitySource.emit(Self.safariQuiet)
+        try await Task.sleep(for: .milliseconds(300))
+
+        scheduler.advance(by: AutoStopGuard.settle)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(fix.core.autoStopGuard.isJoining(meetingID))
+        #expect(fix.core.autoStop == nil)
+        _ = await fix.core.stopRecording()
+    }
+
     @Test("a stop ends the join phase")
     @MainActor
     func stopEndsJoinPhase() async throws {
