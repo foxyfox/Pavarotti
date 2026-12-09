@@ -2144,7 +2144,7 @@ public extension AppCore {
     @discardableResult
     func discardRecording() async -> UUID? {
         if case let .recording(meetingID) = runState {
-            cancelAutoStopCountdown(meetingID: meetingID)
+            cancelAutoStopCountdown(meetingID: meetingID, reason: .recordingStopped)
         }
         guard let meetingID = await recording.stop() else { return nil }
 
