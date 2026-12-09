@@ -415,19 +415,6 @@ public final class RecordingController {
         }
     }
 
-    /// Pavarotti: silence at the start is often just a Mac that plays nothing yet.
-    /// Takes the warning down as soon as the first system audio arrives.
-    private func clearWarningWhenSystemAudioArrives(recorder: any RecorderControlling) async {
-        while !Task.isCancelled, systemAudioWarning {
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            if await recorder.observedSystemAudio() {
-                systemAudioWarning = false
-                return
-            }
-        }
-    }
-
     /// After a delay, checks if the engine thinks system audio is denied.
     ///
     /// Sets the in-memory `systemAudioWarning` flag only — does **not** write
@@ -444,6 +431,25 @@ public final class RecordingController {
             if denied {
                 systemAudioWarning = true
                 await clearWarningWhenSystemAudioArrives(recorder: recorder)
+            }
+        }
+    }
+}
+
+// MARK: - System audio warning
+
+// Pavarotti: in this file because it clears the private(set) warning; outside the
+// class body, which is at the lint limit.
+private extension RecordingController {
+    /// Pavarotti: silence at the start is often just a Mac that plays nothing yet.
+    /// Takes the warning down as soon as the first system audio arrives.
+    func clearWarningWhenSystemAudioArrives(recorder: any RecorderControlling) async {
+        while !Task.isCancelled, systemAudioWarning {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            if await recorder.observedSystemAudio() {
+                systemAudioWarning = false
+                return
             }
         }
     }
