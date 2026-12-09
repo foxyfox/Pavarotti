@@ -415,6 +415,19 @@ public final class RecordingController {
         }
     }
 
+    /// Pavarotti: silence at the start is often just a Mac that plays nothing yet.
+    /// Takes the warning down as soon as the first system audio arrives.
+    private func clearWarningWhenSystemAudioArrives(recorder: any RecorderControlling) async {
+        while !Task.isCancelled, systemAudioWarning {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            if await recorder.observedSystemAudio() {
+                systemAudioWarning = false
+                return
+            }
+        }
+    }
+
     /// After a delay, checks if the engine thinks system audio is denied.
     ///
     /// Sets the in-memory `systemAudioWarning` flag only — does **not** write
@@ -430,6 +443,7 @@ public final class RecordingController {
             guard let self else { return }
             if denied {
                 systemAudioWarning = true
+                await clearWarningWhenSystemAudioArrives(recorder: recorder)
             }
         }
     }

@@ -647,6 +647,28 @@ struct RecordingStateRecoveryTests {
         #expect(fix.permissions.systemAudio == .notRequested)
     }
 
+    @Test("The system audio warning goes away once system audio arrives")
+    @MainActor
+    func systemAudioWarningClearsOnSound() async throws {
+        let fix = try makeFixture(probableDenied: true, denialCheckDelay: .milliseconds(50))
+        defer { fix.cleanup() }
+
+        await fix.controller.start()
+        for _ in 0 ..< 200 {
+            if fix.controller.systemAudioWarning { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(fix.controller.systemAudioWarning == true)
+
+        // The Mac starts playing something: the first non-zero system samples.
+        fix.fakeRecorder.backing.observedSystemAudio = true
+        for _ in 0 ..< 400 {
+            if !fix.controller.systemAudioWarning { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(fix.controller.systemAudioWarning == false)
+    }
+
     @Test("System audio authorized inference does NOT write permission state")
     @MainActor
     func systemAudioAuthorizedInference() async throws {

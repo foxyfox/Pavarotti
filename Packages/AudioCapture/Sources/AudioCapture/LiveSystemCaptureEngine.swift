@@ -328,8 +328,9 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
         let channelCount = Int(max(entry.channelCount, 1))
         let sampleCount = frameCount * channelCount
 
-        // Feed samples to permission checker during initial ~2 s window.
-        if permissionChecker.isWithinCheckWindow {
+        // Feed samples to permission checker during the initial ~2 s window
+        // and, after it, until the first non-zero sample (Pavarotti).
+        if permissionChecker.wantsSamples {
             entry.data.withMemoryRebound(to: Float.self, capacity: sampleCount) { samples in
                 let bufferPointer = UnsafeBufferPointer(start: samples, count: sampleCount)
                 let duration = Double(frameCount) / tapSampleRate
