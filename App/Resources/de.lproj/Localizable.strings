@@ -287,9 +287,6 @@
 "Transcribe now" = "Jetzt transkribieren";
 "Add or create a tag…" = "Tag hinzufügen oder erstellen…";
 "Create \"%@\"" = "„%@“ erstellen";
-"Remember voice" = "Stimme merken";
-"%@ agreed to have their voice remembered (noted %@). It names them in later meetings." = "%@ hat zugestimmt, dass die Stimme gespeichert wird (vermerkt: %@). So wird die Person in späteren Meetings erkannt.";
-"Tick only if %@ agreed to have their voice remembered. Until then it does not name them in later meetings." = "Nur ankreuzen, wenn %@ zugestimmt hat, dass die Stimme gespeichert wird. Bis dahin wird die Person in späteren Meetings nicht erkannt.";
 "Starting recording…" = "Aufnahme startet…";
 "Could not start recording" = "Aufnahme konnte nicht starten";
 "RECORDING" = "AUFNAHME";

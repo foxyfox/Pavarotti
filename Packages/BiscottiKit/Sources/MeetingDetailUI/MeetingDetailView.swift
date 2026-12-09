@@ -218,8 +218,7 @@ public struct MeetingDetailView: View {
                     },
                     onDismiss: {
                         viewModel.closeSpeakerSheet()
-                    },
-                    voiceConsent: viewModel.voiceConsent
+                    }
                 )
             }
         }

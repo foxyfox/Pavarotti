@@ -125,8 +125,6 @@ public extension AppCore {
                 )
             }
         )
-        // Pavarotti: other people's voices name speakers only with their consent.
-        intelligence.voiceConsent = VoiceConsentStore()
         intelligence.importedVoices = ImportedVoiceStore()
         return (modelManager, intelligence)
     }

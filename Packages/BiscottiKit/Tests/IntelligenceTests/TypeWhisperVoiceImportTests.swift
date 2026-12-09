@@ -11,15 +11,12 @@ struct TypeWhisperVoiceImportTests {
     private let folder: URL
     private let profilesURL: URL
     private let voices: ImportedVoiceStore
-    private let consent: VoiceConsentStore
 
     init() throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "voice-import-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         profilesURL = folder.appending(path: "speaker-profiles.json")
         voices = ImportedVoiceStore(fileURL: folder.appending(path: "Pavarotti/imported-voices.json"))
-        let defaults = try #require(UserDefaults(suiteName: "TypeWhisperVoiceImportTests.\(UUID().uuidString)"))
-        consent = VoiceConsentStore(defaults: defaults)
     }
 
     // MARK: - Helpers
@@ -52,7 +49,7 @@ struct TypeWhisperVoiceImportTests {
     }
 
     private func run(_ store: DataStore) async throws -> TypeWhisperVoiceImport.Outcome {
-        try await TypeWhisperVoiceImport.run(fileURL: profilesURL, store: store, consent: consent, voices: voices)
+        try await TypeWhisperVoiceImport.run(fileURL: profilesURL, store: store, voices: voices)
     }
 
     private static func makeUser(in store: DataStore) async throws -> UUID {
@@ -92,7 +89,7 @@ struct TypeWhisperVoiceImportTests {
 
     // MARK: - Import
 
-    @Test("People are matched by name or created, and their consent comes along")
+    @Test("People are matched by name or created")
     func importsPeople() async throws {
         let store = try DataStore(storage: .inMemory)
         let laura = try await store.findOrCreatePerson(name: "Laura Schmidt", email: "laura@example.com")
@@ -115,23 +112,18 @@ struct TypeWhisperVoiceImportTests {
         let tom = try #require(saved[1].personID)
         let created = try await store.people(ids: [tom])
         #expect(created[tom]?.name == "Tom Berg")
-        #expect(consent.consentDate(for: laura) == Date(timeIntervalSince1970: 1_791_640_800))
-        #expect(consent.consentedPersonIDs() == [laura, tom])
     }
 
-    @Test("Importing again replaces the voices and keeps a consent noted in Pavarotti")
+    @Test("Importing again replaces the voices")
     func importAgain() async throws {
         let store = try DataStore(storage: .inMemory)
-        let laura = try await store.findOrCreatePerson(name: "Laura", email: nil)
-        let noted = Date(timeIntervalSince1970: 1_700_000_000)
-        consent.setConsent(true, for: laura, at: noted)
+        _ = try await store.findOrCreatePerson(name: "Laura", email: nil)
         try writeProfiles()
 
         _ = try await run(store)
         _ = try await run(store)
 
         #expect(voices.load().count == 3)
-        #expect(consent.consentDate(for: laura) == noted)
         let people = try await store.read { try $0.fetchAllPersons().count }
         #expect(people == 2)
     }
@@ -239,7 +231,7 @@ struct TypeWhisperVoiceImportTests {
 
         let result = try await VoiceprintEvidence.compute(
             store: store, meetingID: meetingID, transcript: transcript, detail: detail,
-            human: [:], consent: consent, imported: voices
+            human: [:], imported: voices
         )
 
         let match = try #require(result.matches[0])
@@ -287,7 +279,7 @@ struct TypeWhisperVoiceImportTests {
         #expect(!outcome.summary.contains("name yourself"))
     }
 
-    @Test("Without a calendar user, the own voice names the user, even without a consent note")
+    @Test("Without a calendar user, the own voice names the user")
     func ownVoiceMatchesWithoutCalendar() async throws {
         let store = try DataStore(storage: .inMemory)
         let andreas = try await store.findOrCreatePerson(name: "Andreas", email: nil)
@@ -300,10 +292,9 @@ struct TypeWhisperVoiceImportTests {
 
         let result = try await VoiceprintEvidence.compute(
             store: store, meetingID: meetingID, transcript: transcript, detail: detail,
-            human: [:], consent: consent, imported: voices
+            human: [:], imported: voices
         )
 
-        #expect(consent.consentDate(for: andreas) == nil)
         let match = try #require(result.matches[0])
         #expect(match.candidates.first?.personID == andreas)
         #expect(result.corpus.people[andreas]?.name == "Andreas")

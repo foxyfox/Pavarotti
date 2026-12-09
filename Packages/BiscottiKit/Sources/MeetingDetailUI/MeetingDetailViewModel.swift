@@ -1870,15 +1870,6 @@ public extension MeetingDetailViewModel {
     }
 }
 
-// MARK: - Pavarotti: voice consent
-
-extension MeetingDetailViewModel {
-    /// The consent notes for remembering voices; `nil` in tests and previews.
-    var voiceConsent: VoiceConsentStore? {
-        core.intelligence.voiceConsent
-    }
-}
-
 // MARK: - Pavarotti: speakers in the header
 
 /// One speaker of the displayed transcript, as the meeting header shows it. Speakers
