@@ -23,7 +23,7 @@ struct SettingsPaneTests {
 
     @Test("every page has a title, a symbol and a caption")
     func pagesAreLabeled() {
-        #expect(SettingsPane.allCases.map(\.title) == ["Dictation", "Meetings", "AI", "General"])
+        #expect(SettingsPane.allCases.map(\.title) == ["Dictation", "Meetings", "People", "AI", "General"])
         for pane in SettingsPane.allCases {
             #expect(!pane.systemImage.isEmpty)
             #expect(!pane.caption.isEmpty)

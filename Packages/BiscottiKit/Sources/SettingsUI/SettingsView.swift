@@ -266,6 +266,8 @@ private extension SettingsView {
             MeetingNotesSettingsSection()
             customVocabularySection
             calendarSection
+        case .people:
+            PeopleSettingsSection(appCore: viewModel.appCore)
         case .intelligence:
             if let cloudLLM = viewModel.appCore.cloudLLM {
                 CloudLLMSettingsSection(appCore: viewModel.appCore, store: cloudLLM)

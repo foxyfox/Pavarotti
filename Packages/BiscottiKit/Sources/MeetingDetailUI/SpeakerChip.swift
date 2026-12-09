@@ -11,8 +11,8 @@ struct SpeakerChip: View {
     let onUnassign: () -> Void
     /// Opens the speaker sheet, which can also add a new person.
     let onMore: () -> Void
-    /// Takes the chosen person into the speaker's person: they are the same human.
-    let onMerge: (UUID) -> Void
+    /// Opens Settings on the people page, where duplicates are merged.
+    let onShowPeople: () -> Void
 
     @State private var hovered = false
 
@@ -28,7 +28,7 @@ struct SpeakerChip: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(Text("Who is speaking here?"))
+        .help(isSuggestion ? Text("The AI suggests \(speaker.name). Confirm it, or pick someone else.") : Text("Who is speaking here?"))
     }
 
     // MARK: - Label
@@ -47,9 +47,9 @@ struct SpeakerChip: View {
                     .frame(width: 16, height: 16)
             }
 
-            Text(speaker.name)
+            Text(isSuggestion ? "\(speaker.name)?" : speaker.name)
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(speaker.person == nil ? .inkSecondary : .ink)
+                .foregroundStyle(speaker.person == nil || isSuggestion ? .inkSecondary : .ink)
                 .lineLimit(1)
 
             Image(systemName: "chevron.down")
@@ -60,17 +60,32 @@ struct SpeakerChip: View {
         .padding(.trailing, 8)
         .frame(height: 22)
         .background(
-            hovered ? Color.ink.opacity(0.1) : Color.neutralChip,
+            hovered ? Color.ink.opacity(0.1) : (isSuggestion ? Color.clear : Color.neutralChip),
             in: RoundedRectangle(cornerRadius: 6)
         )
+        .overlay {
+            if isSuggestion {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(Color.inkTertiary, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 6))
         .onHover { hovered = $0 }
     }
 
     // MARK: - Menu
 
+    /// A name the AI suggested and no human confirmed yet.
+    private var isSuggestion: Bool {
+        speaker.person != nil && !speaker.confirmed
+    }
+
     @ViewBuilder
     private var menuContent: some View {
+        if isSuggestion, let person = speaker.person {
+            Button("Confirm \(person.name)") { onAssign(person.id) }
+            Divider()
+        }
         if !choices.inMeeting.isEmpty {
             Section("In this meeting") {
                 ForEach(choices.inMeeting) { choice($0) }
@@ -91,35 +106,10 @@ struct SpeakerChip: View {
 
         Button("Other Person\u{2026}") { onMore() }
 
-        if let person = speaker.person {
-            sameMenu(for: person)
+        if speaker.person != nil {
             Button("Remove Name") { onUnassign() }
         }
-    }
-
-    /// Joins someone into the speaker's person, such as the calendar's entry with their
-    /// email: the person keeps their name and voice and takes the other's meetings.
-    @ViewBuilder
-    private func sameMenu(for person: PersonData) -> some View {
-        let candidates = (choices.invited + choices.inMeeting).filter { $0.id != person.id }
-        let others = choices.others.filter { $0.id != person.id }
-        if !candidates.isEmpty || !others.isEmpty {
-            Menu("Same Person As") {
-                ForEach(candidates) { mergeButton($0) }
-                if !others.isEmpty {
-                    if !candidates.isEmpty { Divider() }
-                    Menu("Everyone") {
-                        ForEach(others) { mergeButton($0) }
-                    }
-                }
-            }
-            .help(Text("Joins the chosen entry into this person, for example the calendar entry with their email."))
-        }
-    }
-
-    private func mergeButton(_ other: PersonData) -> some View {
-        let title = other.email.map { "\(other.name) (\($0))" } ?? other.name
-        return Button(title) { onMerge(other.id) }
+        Button("Manage People\u{2026}") { onShowPeople() }
     }
 
     /// A person to pick, checked when the speaker is already them.

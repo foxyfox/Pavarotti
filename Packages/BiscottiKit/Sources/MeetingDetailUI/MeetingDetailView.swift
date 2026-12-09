@@ -511,10 +511,7 @@ private extension MeetingDetailView {
                         await viewModel.openSpeakerSheet(speakerID: speaker.speakerID)
                     }
                 },
-                onMerge: { otherID in
-                    guard let personID = speaker.person?.id else { return }
-                    Task { await viewModel.mergePerson(otherID, into: personID) }
-                }
+                onShowPeople: { viewModel.showPeople() }
             )
         }
         if !speakers.isEmpty {
