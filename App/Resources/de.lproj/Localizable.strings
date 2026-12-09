@@ -287,9 +287,6 @@
 "Transcribe now" = "Jetzt transkribieren";
 "Add or create a tag…" = "Tag hinzufügen oder erstellen…";
 "Create \"%@\"" = "„%@“ erstellen";
-"Remember voice" = "Stimme merken";
-"%@ agreed to have their voice remembered (noted %@). It names them in later meetings." = "%@ hat zugestimmt, dass die Stimme gespeichert wird (vermerkt: %@). So wird die Person in späteren Meetings erkannt.";
-"Tick only if %@ agreed to have their voice remembered. Until then it does not name them in later meetings." = "Nur ankreuzen, wenn %@ zugestimmt hat, dass die Stimme gespeichert wird. Bis dahin wird die Person in späteren Meetings nicht erkannt.";
 "Starting recording…" = "Aufnahme startet…";
 "Could not start recording" = "Aufnahme konnte nicht starten";
 "RECORDING" = "AUFNAHME";
@@ -533,8 +530,6 @@
 "Everyone" = "Alle Personen";
 "Other Person…" = "Andere Person…";
 "Remove Name" = "Name entfernen";
-"Same Person As" = "Dieselbe Person wie";
-"Joins the chosen entry into this person, for example the calendar entry with their email." = "Führt den gewählten Eintrag mit dieser Person zusammen, zum Beispiel den Kalendereintrag mit ihrer E-Mail-Adresse.";
 "Not pasted: the remote desktop was no longer in front. The text is on the clipboard." = "Nicht eingefügt: Das Remote-Fenster war nicht mehr im Vordergrund. Der Text liegt in der Zwischenablage.";
 "Not pasted: the clipboard changed during the sync with the remote desktop. The text is in Recent Dictations." = "Nicht eingefügt: Die Zwischenablage hat sich beim Abgleich mit dem Remote-Desktop geändert. Der Text steht unter „Letzte Diktate“.";
 "Copied to the clipboard. Allow Accessibility access so Pavarotti can paste for you." = "In die Zwischenablage kopiert. Erlaube den Zugriff auf Bedienungshilfen, damit Pavarotti für dich einfügen kann.";
@@ -549,3 +544,31 @@
 "Summary Copied" = "Zusammenfassung kopiert";
 "Summarize" = "Zusammenfassen";
 "Structure this dictation with the AI model and copy the result to the clipboard" = "Dieses Diktat mit dem KI-Modell strukturieren und das Ergebnis in die Zwischenablage kopieren";
+
+/* People page and speaker suggestions */
+"People" = "Personen";
+"Who speaks in your meetings, which meetings teach their voice, and duplicates." = "Wer in deinen Meetings spricht, aus welchen Meetings die Stimme gelernt wird, und doppelte Einträge.";
+"Probably the same person" = "Wahrscheinlich dieselbe Person";
+"Nobody yet. People appear when the calendar invites them or you name a speaker." = "Noch niemand. Personen erscheinen, wenn der Kalender sie einlädt oder du einen Sprecher benennst.";
+"A voice is learned only from speakers you named yourself who spoke for at least 15 seconds. Names the AI suggests show a question mark in the meeting until you confirm them." = "Eine Stimme wird nur von Sprechern gelernt, die du selbst benannt hast und die mindestens 15 Sekunden gesprochen haben. Namen, die die KI vorschlägt, zeigen im Meeting ein Fragezeichen, bis du sie bestätigst.";
+"%@ and %@" = "%@ und %@";
+"Their voices sound alike." = "Die Stimmen klingen gleich.";
+"The names match." = "Die Namen passen zusammen.";
+"Not the Same" = "Nicht dieselbe";
+"Merge into %@" = "Zu %@ zusammenführen";
+"%@ is joined into %@: meetings, speakers and email move over." = "%@ wird mit %@ zusammengeführt: Meetings, Sprecher und E-Mail wandern mit.";
+"Not named as a speaker in any meeting yet." = "Noch in keinem Meeting als Sprecher benannt.";
+"%@ (you)" = "%@ (du)";
+"Not %@" = "Nicht %@";
+"Removes the name from this speaker, so their voice no longer counts for %@." = "Entfernt den Namen von diesem Sprecher, damit die Stimme nicht mehr für %@ zählt.";
+"Merge Into" = "Zusammenführen mit";
+"%@ is the same human as the chosen entry: meetings, speakers and email move over." = "%@ ist dieselbe Person wie der gewählte Eintrag: Meetings, Sprecher und E-Mail wandern mit.";
+"No voice yet" = "Noch keine Stimme";
+"Voice from %lld of %lld meetings" = "Stimme aus %lld von %lld Meetings";
+"named by you" = "von dir benannt";
+"suggested by the AI" = "von der KI vorgeschlagen";
+"The AI suggests %@. Confirm it, or pick someone else." = "Die KI schlägt %@ vor. Bestätige es oder wähle jemand anderen.";
+"Confirm %@" = "%@ bestätigen";
+"Manage People…" = "Personen verwalten…";
+"Voice from TypeWhisper" = "Stimme aus TypeWhisper";
+"%@ and TypeWhisper" = "%@ und TypeWhisper";

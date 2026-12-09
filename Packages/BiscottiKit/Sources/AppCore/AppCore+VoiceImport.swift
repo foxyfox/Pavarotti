@@ -23,7 +23,7 @@ public extension AppCore {
         let logger = Logger(subsystem: "de.foxagon.pavarotti", category: "TypeWhisperImport")
         do {
             let outcome = try await TypeWhisperVoiceImport.run(
-                store: store, consent: intelligence.voiceConsent, voices: voices
+                store: store, voices: voices
             )
             let similarities = outcome.comparisons.map { String(format: "%.2f", $0.similarity) }
             logger.info("""

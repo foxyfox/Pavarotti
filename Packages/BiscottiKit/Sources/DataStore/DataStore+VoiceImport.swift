@@ -48,15 +48,16 @@ public extension DataStore {
     }
 
     /// The voiceprints of preferred transcripts whose speaker a human named, by person,
-    /// whatever their embedding space.
-    func confirmedVoiceprints(kind: VoiceprintKind) throws -> [UUID: [[Float]]] {
+    /// whatever their embedding space; speakers with less speech than `minimumSeconds`
+    /// are left out.
+    func confirmedVoiceprints(kind: VoiceprintKind, minimumSeconds: Double = 0) throws -> [UUID: [[Float]]] {
         var vectors: [UUID: [[Float]]] = [:]
         for meeting in try context.fetch(FetchDescriptor<Meeting>()) {
             guard let preferredID = meeting.preferredTranscriptID,
                   let record = meeting.transcripts.first(where: { $0.id == preferredID })
             else { continue }
             let assignments = record.speakerAssignments
-            for entry in record.voiceprints where entry.kindRaw == kind.rawValue {
+            for entry in record.voiceprints where entry.kindRaw == kind.rawValue && entry.speakingDuration >= minimumSeconds {
                 guard let assignment = assignments[entry.speakerID], assignment.userSet,
                       let vector = VectorCoding.decode(entry.vectorData, dimension: entry.dimension)
                 else { continue }

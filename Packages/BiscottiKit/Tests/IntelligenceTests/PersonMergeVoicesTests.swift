@@ -3,29 +3,9 @@ import Foundation
 import Testing
 @testable import Intelligence
 
-/// Pavarotti: consents and imported voices go along when two people are merged.
-@Suite("Person merge: voices and consents")
+/// Pavarotti: imported voices go along when two people are merged.
+@Suite("Person merge: voices")
 struct PersonMergeVoicesTests {
-    @Test("The source's consent goes to the target unless the target has its own")
-    func consentFollows() throws {
-        let defaults = try #require(UserDefaults(suiteName: "PersonMergeVoicesTests.\(UUID().uuidString)"))
-        let consent = VoiceConsentStore(defaults: defaults)
-        let source = UUID(), target = UUID(), other = UUID()
-        let noted = Date(timeIntervalSince1970: 1_760_000_000)
-        let own = Date(timeIntervalSince1970: 1_770_000_000)
-        consent.setConsent(true, for: source, at: noted)
-
-        consent.follow(PersonMerge(sourceID: source, targetID: target))
-        #expect(consent.consentDate(for: target) == noted)
-        #expect(consent.consentDate(for: source) == nil)
-
-        consent.setConsent(true, for: other, at: noted)
-        consent.setConsent(true, for: target, at: own)
-        consent.follow(PersonMerge(sourceID: other, targetID: target))
-        #expect(consent.consentDate(for: target) == own)
-        #expect(consent.consentedPersonIDs() == [target])
-    }
-
     @Test("Imported voices of the source belong to the target afterwards")
     func importedVoicesFollow() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "merge-voices-\(UUID().uuidString)")

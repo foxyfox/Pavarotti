@@ -201,6 +201,14 @@ public final class MeetingDetailViewModel {
     /// Pavarotti: everyone known, offered when naming a speaker from the header.
     public private(set) var knownPeople: [PersonData] = []
 
+    /// Pavarotti: the displayed transcript's speakers a human named. The others' names
+    /// are AI suggestions until confirmed.
+    public private(set) var confirmedSpeakerIDs: Set<Int> = []
+
+    /// Pavarotti: the person the calendar marks as the user most often. Their name on the
+    /// microphone track counts as confirmed.
+    public private(set) var userPersonID: UUID?
+
     /// Pavarotti: writes the summary again a moment after the last speaker change.
     var resummaryTask: Task<Void, Never>?
 
@@ -805,6 +813,7 @@ public extension MeetingDetailViewModel {
         // If selecting the preferred version, clear the override
         if versionID == detail?.preferredTranscript?.id {
             selectedTranscript = nil
+            await loadConfirmedSpeakers()
             return
         }
 
@@ -815,6 +824,7 @@ public extension MeetingDetailViewModel {
         } catch {
             selectedTranscript = nil
         }
+        await loadConfirmedSpeakers()
     }
 
     /// Updates notes and debounces autosave to the store.
@@ -1168,6 +1178,7 @@ private extension MeetingDetailViewModel {
         versions = detail?.versions ?? []
         catalogueTags = try await core.store.allTags()
         knownPeople = await (try? core.store.allPersonData()) ?? []
+        await loadConfirmedSpeakers()
         let settings = try? await core.store.settings()
         aiAnalysisEnabled = settings?.aiAnalysisEnabled ?? true
     }
@@ -1870,15 +1881,6 @@ public extension MeetingDetailViewModel {
     }
 }
 
-// MARK: - Pavarotti: voice consent
-
-extension MeetingDetailViewModel {
-    /// The consent notes for remembering voices; `nil` in tests and previews.
-    var voiceConsent: VoiceConsentStore? {
-        core.intelligence.voiceConsent
-    }
-}
-
 // MARK: - Pavarotti: speakers in the header
 
 /// One speaker of the displayed transcript, as the meeting header shows it. Speakers
@@ -1891,6 +1893,9 @@ public struct HeaderSpeaker: Identifiable, Equatable, Sendable {
     public let person: PersonData?
     /// How long they talk together, in seconds.
     public let seconds: TimeInterval
+    /// Whether a human named them (or they are the user). An unconfirmed name is the
+    /// AI's suggestion and teaches no voice.
+    public var confirmed = true
 
     /// The first of `speakerIDs`.
     public var speakerID: Int {
@@ -1947,12 +1952,25 @@ extension MeetingDetailViewModel {
                 speakerIDs: speakerIDs,
                 label: labels[speakerIDs[0]] ?? "",
                 person: transcript.speakerAssignments[speakerIDs[0]],
-                seconds: speakerIDs.reduce(0) { $0 + (seconds[$1] ?? 0) }
+                seconds: speakerIDs.reduce(0) { $0 + (seconds[$1] ?? 0) },
+                confirmed: transcript.speakerAssignments[speakerIDs[0]].map { $0.isCurrentUser || $0.id == userPersonID } == true
+                    || !confirmedSpeakerIDs.isDisjoint(with: speakerIDs)
             )
         }
         .sorted { lhs, rhs in
             lhs.seconds == rhs.seconds ? lhs.speakerID < rhs.speakerID : lhs.seconds > rhs.seconds
         }
+    }
+
+    /// Reads which of the displayed transcript's speakers a human named.
+    func loadConfirmedSpeakers() async {
+        guard let transcriptID = displayedTranscript?.id else {
+            confirmedSpeakerIDs = []
+            return
+        }
+        let human = await (try? core.store.humanSetSpeakerMappings(for: transcriptID)) ?? [:]
+        confirmedSpeakerIDs = Set(human.keys)
+        userPersonID = await (try? core.store.mostFrequentCurrentUserPersonID()) ?? nil
     }
 
     /// Names all speakers behind a header speaker as `personID`, or removes their names
@@ -1969,15 +1987,9 @@ extension MeetingDetailViewModel {
         await reloadAfterSpeakerChange()
     }
 
-    /// Takes `otherID` into `personID`, as both are the same human, and shows the result.
-    func mergePerson(_ otherID: UUID, into personID: UUID) async {
-        do {
-            try await core.mergePerson(otherID, into: personID)
-            try await refreshData()
-        } catch {
-            // Non-fatal; the reload shows what was saved.
-        }
-        await reloadAfterSpeakerChange()
+    /// Opens Settings on the people page.
+    func showPeople() {
+        core.showSettings(.people)
     }
 
     /// Who the header offers for a speaker.
@@ -2003,6 +2015,7 @@ extension MeetingDetailViewModel {
     /// Called after a speaker was named or unnamed.
     func speakersChanged() async {
         knownPeople = await (try? core.store.allPersonData()) ?? knownPeople
+        await loadConfirmedSpeakers()
         scheduleResummary()
     }
 

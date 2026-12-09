@@ -5,8 +5,8 @@ import os
 
 /// Pavarotti: one person per human, whether the calendar or the user named them.
 public extension AppCore {
-    /// Takes `sourceID` into `targetID` (see `DataStore.mergePerson`); the source's voice
-    /// consent and imported voices go to the target.
+    /// Takes `sourceID` into `targetID` (see `DataStore.mergePerson`); the source's
+    /// imported voices go to the target.
     func mergePerson(_ sourceID: UUID, into targetID: UUID) async throws {
         try await store.mergePerson(sourceID, into: targetID)
         try personsMerged([PersonMerge(sourceID: sourceID, targetID: targetID)])
@@ -29,7 +29,6 @@ public extension AppCore {
 
     private func personsMerged(_ merges: [PersonMerge]) throws {
         for merge in merges {
-            intelligence.voiceConsent?.follow(merge)
             try intelligence.importedVoices?.follow(merge)
         }
     }

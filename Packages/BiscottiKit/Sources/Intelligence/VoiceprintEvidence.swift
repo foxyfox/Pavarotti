@@ -37,7 +37,6 @@ public enum VoiceprintEvidence {
         transcript: TranscriptData,
         detail: MeetingDetailData,
         human: [Int: PersonData],
-        consent: VoiceConsentStore? = nil,
         imported: ImportedVoiceStore? = nil,
         config: VoiceprintConfig = .default
     ) async throws -> VoiceprintEvidenceResult {
@@ -47,7 +46,7 @@ public enum VoiceprintEvidence {
         let query = try await store.voiceprintQuery(transcriptID: transcript.id, kind: .raw)
 
         let (corpus, queryVectors) = try await loadCorpus(
-            store: store, query: query, meetingID: meetingID, consent: consent, imported: imported
+            store: store, query: query, meetingID: meetingID, imported: imported
         )
 
         let invitees = buildInvitees(detail: detail)
@@ -90,14 +89,13 @@ public enum VoiceprintEvidence {
         transcript: TranscriptData,
         detail: MeetingDetailData,
         human: [Int: PersonData],
-        consent: VoiceConsentStore? = nil,
         imported: ImportedVoiceStore? = nil
     ) async -> String {
         do {
             let result = try await compute(
                 store: store, meetingID: meetingID,
                 transcript: transcript, detail: detail, human: human,
-                consent: consent, imported: imported
+                imported: imported
             )
             return result.block
         } catch {
@@ -110,7 +108,7 @@ public enum VoiceprintEvidence {
 
     private static func loadCorpus(
         store: DataStore, query: VoiceprintQueryData?,
-        meetingID: UUID, consent: VoiceConsentStore?, imported: ImportedVoiceStore?
+        meetingID: UUID, imported: ImportedVoiceStore?
     ) async throws -> (PreparedCorpus, [Int: [Float]]) {
         guard let space = query?.space else {
             let emptyData = VoiceprintCorpusData(
@@ -118,23 +116,17 @@ public enum VoiceprintEvidence {
             )
             return (PreparedCorpus(emptyData), [:])
         }
-        var stored = try await store.voiceprintCorpus(
+        // Pavarotti: only speakers a human named, with enough speech, teach voices.
+        var corpusData = try await VoiceTraining.corpus(store.voiceprintCorpus(
             kind: .raw, space: space, excludingMeetingID: meetingID
-        )
+        ))
         // Pavarotti: voices taken over from TypeWhisper count like one named meeting each.
-        var ownVoicePerson: UUID?
         if let imported {
-            (stored, ownVoicePerson) = try await ImportedVoiceCorpus.corpus(stored, adding: imported, store: store)
+            corpusData = try await ImportedVoiceCorpus.corpus(corpusData, adding: imported, store: store).corpus
         }
-        // Pavarotti: only voices with consent (and the user's own) name speakers.
-        var allowed: Set<UUID>?
-        if let consent {
-            allowed = await VoiceConsentFilter.allowedPersonIDs(consent: consent, store: store)
-                .union(ownVoicePerson.map { [$0] } ?? [])
-        }
-        let corpusData = allowed.map { VoiceConsentFilter.corpus(stored, allowing: $0) } ?? stored
+        let prepared = corpusData
         let corpus = await Task.detached(priority: .userInitiated) {
-            PreparedCorpus(corpusData)
+            PreparedCorpus(prepared)
         }.value
         return (corpus, query?.vectors ?? [:])
     }

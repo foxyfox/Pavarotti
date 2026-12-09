@@ -2,8 +2,7 @@ import DataStore
 import Foundation
 
 /// Pavarotti: takes over the voices of Andreas's TypeWhisper fork from its
-/// `speaker-profiles.json`: everyone who consented, with name, consent date and voice,
-/// and the user's own voice. Nothing is written back to TypeWhisper.
+/// `speaker-profiles.json`: everyone with name and voice, and the user's own voice. Nothing is written back to TypeWhisper.
 ///
 /// Both apps embed voices with WeSpeaker ResNet34 as pyannote community-1 uses it, so the
 /// voices should fit Pavarotti's voiceprints. The import compares them with the speakers
@@ -63,12 +62,10 @@ public enum TypeWhisperVoiceImport {
     }
 
     /// Takes over the voices in `fileURL`, replacing the ones imported before. Each person
-    /// is matched to an existing one by name or created; their consent comes along unless
-    /// Pavarotti already has a note.
+    /// is matched to an existing one by name or created.
     public static func run(
         fileURL: URL = TypeWhisperVoiceImport.profilesURL,
         store: DataStore,
-        consent: VoiceConsentStore?,
         voices: ImportedVoiceStore
     ) async throws -> Outcome {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
@@ -81,9 +78,6 @@ public enum TypeWhisperVoiceImport {
             let name = person.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty, isUsable(person.embedding) else { continue }
             let personID = try await resolvedPerson(named: name, store: store)
-            if let consent, consent.consentDate(for: personID) == nil {
-                consent.setConsent(true, for: personID, at: person.consentDate)
-            }
             imported.append(ImportedVoice(
                 id: UUID(uuidString: person.id) ?? UUID(), personID: personID, name: name,
                 vector: person.embedding, model: person.embeddingModel, samples: person.count,
@@ -167,7 +161,8 @@ struct TypeWhisperVoiceProfiles: Decodable {
         let embeddingModel: String
         let count: Int
         let speechSeconds: Double
-        let consentDate: Date
+        /// TypeWhisper's consent note; Pavarotti has no consent step and ignores it.
+        let consentDate: Date?
         let updatedAt: Date
     }
 

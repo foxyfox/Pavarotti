@@ -40,10 +40,6 @@ public final class Intelligence {
     /// one in flight, whatever its outcome, so the meeting's note can be written.
     @ObservationIgnored public var onRunFinished: (@MainActor (UUID) -> Void)?
 
-    /// Pavarotti: whose voices may name speakers in later meetings. `nil` (tests and
-    /// previews) uses every voice, as Biscotti does.
-    @ObservationIgnored public var voiceConsent: VoiceConsentStore?
-
     /// Pavarotti: voices taken over from TypeWhisper, matched like named speakers.
     @ObservationIgnored public var importedVoices: ImportedVoiceStore?
 
@@ -243,7 +239,7 @@ public final class Intelligence {
             ? await VoiceprintEvidence.block(
                 store: store, meetingID: meetingID,
                 transcript: transcript, detail: detail, human: human,
-                consent: voiceConsent, imported: importedVoices
+                imported: importedVoices
             )
             : ""
 
