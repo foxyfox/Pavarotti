@@ -39,6 +39,8 @@ public struct MeetingNotesSettings: Codable, Equatable, Sendable {
 public final class MeetingNotesSettingsStore: @unchecked Sendable {
     public static let settingsKey = "pavarotti.meetingNotes.settings"
     public static let filesKey = "pavarotti.meetingNotes.files"
+    /// Meetings whose last note write failed, to be written again later.
+    public static let pendingKey = "pavarotti.meetingNotes.pending"
     // UserDefaults is thread-safe; the lock keeps read-modify-write of the file index whole.
     private let defaults: UserDefaults
     private let lock = NSLock()
@@ -78,6 +80,27 @@ public final class MeetingNotesSettingsStore: @unchecked Sendable {
             files[meetingID.uuidString] = url?.path
             defaults.set(files, forKey: Self.filesKey)
         }
+    }
+
+    /// Meetings whose note could not be written (say, the notes folder on a network
+    /// share was offline or not allowed), oldest first.
+    public func pendingMeetingIDs() -> [UUID] {
+        lock.withLock { pending() }.compactMap(UUID.init(uuidString:))
+    }
+
+    /// Marks the note of `meetingID` as still to be written, or as done.
+    public func setPending(_ isPending: Bool, for meetingID: UUID) {
+        lock.withLock {
+            var ids = pending().filter { $0 != meetingID.uuidString }
+            if isPending {
+                ids.append(meetingID.uuidString)
+            }
+            defaults.set(ids, forKey: Self.pendingKey)
+        }
+    }
+
+    private func pending() -> [String] {
+        defaults.stringArray(forKey: Self.pendingKey) ?? []
     }
 
     private func files() -> [String: String] {

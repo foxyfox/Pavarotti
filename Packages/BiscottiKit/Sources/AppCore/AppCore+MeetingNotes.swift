@@ -1,3 +1,4 @@
+import AppKit
 import DataStore
 import Foundation
 import Intelligence
@@ -16,6 +17,53 @@ public extension AppCore {
             self?.writeMeetingNote(meetingID: meetingID)
         }
         await importTypeWhisperNotesSetup()
+        await queueMissingMeetingNotesOnce()
+        retryPendingMeetingNotes()
+        watchForNotesFolderComingBack()
+    }
+
+    /// Writes the notes that failed before (folder offline, no permission) again.
+    func retryPendingMeetingNotes() {
+        let pending = MeetingNotesSettingsStore().pendingMeetingIDs()
+        guard !pending.isEmpty else { return }
+        Logger(subsystem: "de.foxagon.pavarotti", category: "MeetingNotes")
+            .notice("Retrying \(pending.count, privacy: .public) meeting notes that failed before")
+        for meetingID in pending {
+            writeMeetingNote(meetingID: meetingID)
+        }
+    }
+
+    /// Notes failed silently between 2026-11-23 and the fix that added retries: marks
+    /// the meetings since then that have no note as pending, once.
+    private func queueMissingMeetingNotesOnce() async {
+        let doneKey = "pavarotti.meetingNotes.queuedMissing.1"
+        guard !UserDefaults.standard.bool(forKey: doneKey) else { return }
+        guard let meetings = try? await store.meetingSummaries() else { return }
+        let since = Date(timeIntervalSince1970: 1_795_392_000) // 2026-11-23 00:00 UTC
+        let notes = MeetingNotesSettingsStore()
+        for meeting in meetings where meeting.date >= since && meeting.hasTranscript {
+            if notes.existingNoteURL(for: meeting.id) == nil {
+                notes.setPending(true, for: meeting.id)
+            }
+        }
+        UserDefaults.standard.set(true, forKey: doneKey)
+    }
+
+    /// Retries failed notes when a volume mounts (the share holding the notes folder came
+    /// back) and every 30 minutes, which also covers a permission the user granted later.
+    private func watchForNotesFolderComingBack() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didMountNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.retryPendingMeetingNotes() }
+        }
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30 * 60))
+                guard let self else { return }
+                retryPendingMeetingNotes()
+            }
+        }
     }
 
     /// Writes or rewrites the note of `meetingID` in the background.
@@ -81,6 +129,7 @@ public extension AppCore {
             let aiEnabled = await (try? store.settings())?.aiAnalysisEnabled ?? true
             let reason = failure ?? (aiEnabled ? nil : "Die KI-Analyse ist in den Einstellungen ausgeschaltet.")
             let outcome = try MeetingNotesWriter().write(detail, audioURL: audio.mic ?? audio.system, failure: reason)
+            MeetingNotesSettingsStore().setPending(false, for: meetingID)
             switch outcome {
             case let .written(url):
                 logger.info("Meeting note written: \(url.path, privacy: .private)")
@@ -88,6 +137,7 @@ public extension AppCore {
                 logger.info("No meeting note: \(why, privacy: .public)")
             }
         } catch {
+            MeetingNotesSettingsStore().setPending(true, for: meetingID)
             logger.error("Meeting note failed: \(error.localizedDescription, privacy: .public)")
         }
     }
