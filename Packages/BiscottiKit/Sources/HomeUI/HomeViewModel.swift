@@ -168,7 +168,7 @@ public final class HomeViewModel {
         if let url = event.conferenceURL {
             urlOpener(url)
         }
-        await core.startRecording(eventKey: event.id)
+        await core.startJoiningRecording(eventKey: event.id)
     }
 
     /// Open Calendar.app to the event via the shared deep-link helper.

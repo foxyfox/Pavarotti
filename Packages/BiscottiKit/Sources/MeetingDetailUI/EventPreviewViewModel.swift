@@ -208,7 +208,7 @@ public final class EventPreviewViewModel {
         if let url = event?.conferenceURL {
             urlOpener(url)
         }
-        await core.startRecording(eventKey: eventKey)
+        await core.startJoiningRecording(eventKey: eventKey)
     }
 
     /// Opens the linked calendar event in Calendar.app via the shared
